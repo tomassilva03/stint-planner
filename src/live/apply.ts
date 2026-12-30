@@ -18,7 +18,7 @@ export function inRaceWindow(plan: Plan, at: number): boolean {
  */
 export function applyPitExit(plan: Plan, ev: LiveEvent): Plan | null {
   if (ev.kind !== 'pitExit' || !ev.stopped) return null;
-  if (plan.stints.some((s) => s.liveId === ev.id)) return null;
+  if (plan.stints.some((s) => s.liveId === ev.id) || plan.ignoredLiveIds?.includes(ev.id)) return null;
   const at = Date.parse(ev.at);
   // Only during this plan's race, so an open plan for another event is never touched
   if (!inRaceWindow(plan, at)) return null;
@@ -97,4 +97,30 @@ export function applyEvents(plan: Plan, events: LiveEvent[]): Plan {
   let p = plan;
   for (const ev of events) p = applyEvent(p, ev) ?? p;
   return p;
+}
+
+/** Whether stint i is the latest one the helper ended at a stop, so it can be marked "not a stint end" */
+export function canUnend(plan: Plan, i: number): boolean {
+  const s = plan.stints[i];
+  if (!s?.liveId || !s.liveId.startsWith('pitExit-')) return false;
+  return !plan.stints.slice(i + 1).some((x) => x.actualEnd);
+}
+
+/**
+ * The stop that ended stint i wasn't a planned stop (a stop-and-go penalty, a repair): the stint
+ * carries on. Its end and laps are cleared, the time the stop cost is added to its lost time,
+ * and that stop is never filled in again. The next real stop ends the stint as usual.
+ */
+export function notAStintEnd(plan: Plan, i: number, stopSec: number | null): Plan | null {
+  if (!canUnend(plan, i)) return null;
+  const next = structuredClone(plan);
+  const st = next.stints[i];
+  const id = st.liveId!;
+  const lap = st.lapsAtEnd;
+  for (const k of ['actualEnd', 'actualLaps', 'liveId', 'lapsAtEnd', 'actualStopSec', 'swapAt']) delete (st as unknown as Record<string, unknown>)[k];
+  if (stopSec && stopSec > 0) st.lostSec = Math.round(((st.lostSec ?? 0) + stopSec) * 10) / 10;
+  const note = `Unplanned stop${lap != null ? ` on lap ${lap}` : ''}${stopSec ? ` (${Math.round(stopSec)} s)` : ''}`;
+  st.note = st.note ? `${st.note}; ${note}` : note;
+  next.ignoredLiveIds = [...(next.ignoredLiveIds ?? []), id];
+  return next;
 }
