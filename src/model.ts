@@ -144,6 +144,11 @@ export interface Plan {
     simStart: string;
     track: string;
     car: string;
+    /**
+     * Live: when the race clock reaches zero (UTC ISO), from iRacing's time remaining. Moves the
+     * race window to the real one when the start runs late. Cleared when the times are edited.
+     */
+    liveEndAt?: string;
   };
   fuel: {
     tankL: number;

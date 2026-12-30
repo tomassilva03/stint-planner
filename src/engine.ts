@@ -154,11 +154,20 @@ export function availFor(plan: Plan, driverId: string | null, from: number, to: 
   return worst ?? 'unknown';
 }
 
-export function raceWindow(plan: Plan) {
+/** The race as planned from the session start, green flag offset and race length */
+export function plannedRaceWindow(plan: Plan) {
   const sessionStart = Date.parse(plan.event.sessionStart);
   const raceStart = sessionStart + plan.event.greenFlagOffsetMin * MIN;
   const raceEnd = raceStart + plan.event.durationMin * MIN;
   return { sessionStart, raceStart, raceEnd };
+}
+
+/** The race window: the real one once iRacing's race clock is known (see event.liveEndAt), otherwise as planned */
+export function raceWindow(plan: Plan) {
+  const planned = plannedRaceWindow(plan);
+  const live = plan.event.liveEndAt ? Date.parse(plan.event.liveEndAt) : NaN;
+  if (Number.isNaN(live)) return planned;
+  return { sessionStart: planned.sessionStart, raceStart: live - plan.event.durationMin * MIN, raceEnd: live };
 }
 
 /** In-sim time of day (minutes) at real instant t */

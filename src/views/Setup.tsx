@@ -1,4 +1,4 @@
-import { lapsPerStint } from '../engine';
+import { lapsPerStint, plannedRaceWindow, raceWindow } from '../engine';
 import { setPitTimes, stopSecFrom, uid, type Plan } from '../model';
 import { duration, inputUtcToIso, isoToInputUtc, lapTime, parseHm, parseLapTime } from '../time';
 import { Field, Labeled, NumberField } from '../ui';
@@ -30,11 +30,11 @@ export function Setup({ plan, update, calc }: ViewProps) {
               className="input"
               type="datetime-local"
               value={isoToInputUtc(plan.event.sessionStart)}
-              onChange={(e) => e.target.value && set((p) => void (p.event.sessionStart = inputUtcToIso(e.target.value)))}
+              onChange={(e) => e.target.value && set((p) => void ((p.event.sessionStart = inputUtcToIso(e.target.value)), delete p.event.liveEndAt))}
             />
           </Labeled>
           <Labeled label="Green flag after" htmlFor="ev-offset" unit="min" hint="Qualifying, grid and formation lap before the race clock starts.">
-            <NumberField id="ev-offset" className="input" value={plan.event.greenFlagOffsetMin} min={0} onCommit={(v) => set((p) => void (p.event.greenFlagOffsetMin = v))} />
+            <NumberField id="ev-offset" className="input" value={plan.event.greenFlagOffsetMin} min={0} onCommit={(v) => set((p) => void ((p.event.greenFlagOffsetMin = v), delete p.event.liveEndAt))} />
           </Labeled>
           <Labeled label="Race length" htmlFor="ev-duration" unit="h:mm">
             <Field
@@ -43,10 +43,11 @@ export function Setup({ plan, update, calc }: ViewProps) {
               value={hm(plan.event.durationMin)}
               onCommit={(v) => {
                 const m = parseHm(v);
-                if (m && m > 0) set((p) => void (p.event.durationMin = m));
+                if (m && m > 0) set((p) => void ((p.event.durationMin = m), delete p.event.liveEndAt));
               }}
             />
           </Labeled>
+          {plan.event.liveEndAt && <RaceClockNote plan={plan} onReset={() => set((p) => void delete p.event.liveEndAt)} />}
           <Labeled label="In-sim time at green" htmlFor="ev-sim" hint="Drives the time-of-day pace factors below.">
             <input id="ev-sim" className="input" type="time" value={plan.event.simStart} onChange={(e) => e.target.value && set((p) => void (p.event.simStart = e.target.value))} />
           </Labeled>
@@ -288,5 +289,28 @@ function LeagueRules({ plan, set }: { plan: Plan; set: (fn: (p: Plan) => void) =
         </div>
       </div>
     </section>
+  );
+}
+
+/** Shown once iRacing's race clock has moved the race from the planned times */
+function RaceClockNote({ plan, onReset }: { plan: Plan; onReset: () => void }) {
+  const planned = plannedRaceWindow(plan).raceStart;
+  const real = raceWindow(plan).raceStart;
+  const diff = Math.round((real - planned) / 1000);
+  const t = new Date(real).toISOString().slice(11, 19);
+  const by = diff === 0 ? 'on time' : `${duration(Math.abs(diff))} ${diff > 0 ? 'late' : 'early'}`;
+  return (
+    <div className="labeled">
+      <label>Green flag from iRacing</label>
+      <p className="clock-note">
+        <strong className="mono">{t} GMT</strong> <span className="muted">({by})</span>
+      </p>
+      <p className="hint">
+        The race clock in iRacing sets the race end, so the last stint and the splash follow the real start.{' '}
+        <button className="link" onClick={onReset}>
+          Use the planned time
+        </button>
+      </p>
+    </div>
   );
 }
