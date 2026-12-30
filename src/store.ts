@@ -13,6 +13,7 @@ import {
   type CloudMeta,
 } from './cloud';
 import { normalize } from './engine';
+import { addSnapshot, emptyUndo, readSnapshots, recordEdit, redoStep, undoStep, writeSnapshots, type Snapshot, type UndoState } from './history';
 import { migrate, type Plan } from './model';
 import { samplePlan } from './sample';
 import { nurburgringPlan } from './samples/nurburgring';
@@ -64,6 +65,22 @@ export function usePlans() {
   const [sync, setSync] = useState<{ state: SyncState; message?: string }>({ state: 'local' });
 
   const plan = plans.find((p) => p.id === currentId) ?? plans[0];
+  // Undo for this page visit, and earlier versions kept in this browser, per plan
+  const undoRef = useRef<Record<string, UndoState>>({});
+  const snapsRef = useRef<Record<string, Snapshot[]>>(readSnapshots());
+  const snapsDirty = useRef(false);
+  const keepVersion = (before: Plan, reason = '') => {
+    const list = snapsRef.current[before.id] ?? [];
+    const next = addSnapshot(list, before, Date.now(), reason);
+    if (next !== list) {
+      snapsRef.current = { ...snapsRef.current, [before.id]: next };
+      snapsDirty.current = true;
+    }
+  };
+  /** A teammate's copy replaced ours: undo would now undo their change, so start afresh */
+  const forgetUndo = (id: string) => {
+    delete undoRef.current[id];
+  };
   const role = meta[plan.id]?.role;
   const readOnly = role === 'viewer';
 
@@ -81,6 +98,13 @@ export function usePlans() {
     write(KEY, plans);
     write(CURRENT, plan.id);
   }, [plans, plan.id]);
+  useEffect(() => {
+    if (!snapsDirty.current) return;
+    snapsDirty.current = false;
+    // Plans that are gone keep no versions
+    const ids = new Set(plans.map((p) => p.id));
+    writeSnapshots(Object.fromEntries(Object.entries(snapsRef.current).filter(([id]) => ids.has(id))));
+  }, [plans]);
   useEffect(() => write(META, meta), [meta]);
   useEffect(() => write(DIRTY, dirty), [dirty]);
 
@@ -149,6 +173,10 @@ export function usePlans() {
           const winner = pickCopy(local, metaRef.current[row.id]?.updatedAt, dirtyRef.current.includes(row.id), row);
           if (winner === 'remote') {
             const fresh = normalize(migrate({ ...row.data, id: row.id }));
+            if (local) {
+              keepVersion(local);
+              forgetUndo(row.id);
+            }
             next = local ? next.map((p) => (p.id === row.id ? fresh : p)) : [...next, fresh];
           }
         }
@@ -196,6 +224,9 @@ export function usePlans() {
       if (dirtyRef.current.includes(row.id)) return; // my unsynced edits win; they upload next
       if (Date.parse(row.updated_at) <= Date.parse(m.updatedAt)) return; // my own save echoing back
       const fresh = normalize(migrate({ ...row.data, id: row.id }));
+      const local = plansRef.current.find((p) => p.id === row.id);
+      if (local) keepVersion(local);
+      forgetUndo(row.id);
       setPlans((all) => all.map((p) => (p.id === row.id ? fresh : p)));
       setMeta((all) => ({ ...all, [row.id]: { ...all[row.id], updatedAt: row.updated_at } }));
     });
@@ -206,18 +237,59 @@ export function usePlans() {
   }, [session, refresh]);
 
   // ----- Editing
+  const markEdited = useCallback(
+    (id: string) => {
+      if (!metaRef.current[id]) return;
+      setDirty((d) => (d.includes(id) ? d : [...d, id]));
+      scheduleFlush();
+    },
+    [scheduleFlush],
+  );
+
+  /**
+   * Change the current plan. Every change can be undone; `snapshot` also keeps the plan as it
+   * was under Earlier versions, for changes that throw data away (say "Before clearing live times").
+   */
   const update = useCallback(
-    (fn: (p: Plan) => Plan) => {
+    (fn: (p: Plan) => Plan, opts?: { snapshot?: string }) => {
       const id = plan.id;
       const m = metaRef.current[id];
       if (m?.role === 'viewer') return;
-      setPlans((all) => all.map((p) => (p.id === id ? normalize(fn(p)) : p)));
-      if (m) {
-        setDirty((d) => (d.includes(id) ? d : [...d, id]));
-        scheduleFlush();
-      }
+      setPlans((all) =>
+        all.map((p) => {
+          if (p.id !== id) return p;
+          const next = normalize(fn(p));
+          // Both calls are safe to repeat (React may run this twice): the same `p` is only recorded once
+          undoRef.current[id] = recordEdit(undoRef.current[id] ?? emptyUndo(), p);
+          keepVersion(p, opts?.snapshot);
+          return next;
+        }),
+      );
+      markEdited(id);
     },
-    [plan.id, scheduleFlush],
+    [plan.id, markEdited],
+  );
+
+  const step = useCallback(
+    (dir: 'undo' | 'redo') => {
+      const id = plan.id;
+      if (metaRef.current[id]?.role === 'viewer') return;
+      const current = plansRef.current.find((p) => p.id === id);
+      const u = undoRef.current[id];
+      if (!current || !u) return;
+      const res = dir === 'undo' ? undoStep(u, current) : redoStep(u, current);
+      if (!res) return;
+      undoRef.current[id] = res.undo;
+      setPlans((all) => all.map((p) => (p.id === id ? res.plan : p)));
+      markEdited(id);
+    },
+    [plan.id, markEdited],
+  );
+
+  /** Puts back an earlier version (the plan as it is now is kept, and the restore can be undone) */
+  const restore = useCallback(
+    (snap: Snapshot) => update((p) => ({ ...migrate(snap.plan), id: p.id }), { snapshot: 'Before restoring an earlier version' }),
+    [update],
   );
 
   const add = useCallback((p: Plan) => {
@@ -291,6 +363,14 @@ export function usePlans() {
     add,
     remove,
     select: setCurrentId,
+    history: {
+      canUndo: !!undoRef.current[plan.id]?.past.length,
+      canRedo: !!undoRef.current[plan.id]?.future.length,
+      undo: () => step('undo'),
+      redo: () => step('redo'),
+      versions: snapsRef.current[plan.id] ?? [],
+      restore,
+    },
     cloud: { session, meta, role, readOnly, sync, dirty: dirty.includes(plan.id), upload, refresh, signOut },
   };
 }
