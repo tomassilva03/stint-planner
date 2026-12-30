@@ -10,7 +10,7 @@ import { StrategyOptions } from '../strategy/StrategyOptions';
 export interface ViewProps {
   plan: Plan;
   calc: RaceCalc;
-  update: (fn: (p: Plan) => Plan) => void;
+  update: (fn: (p: Plan) => Plan, opts?: { snapshot?: string }) => void;
   tz: (t: number) => number;
   tzName: string;
   now: number;

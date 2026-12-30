@@ -284,6 +284,8 @@ textarea.input { resize: vertical; }
   background: var(--surface-2); border: 1px solid transparent; border-radius: 6px; padding: 6px 12px; cursor: pointer; white-space: nowrap; font-weight: 500;
 }
 .btn:hover:not(:disabled) { background: var(--line); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.danger, .btn.danger:hover:not(:disabled) { background: var(--block); color: #fff; border-color: var(--block); }
 .btn.primary { background: var(--cta); color: var(--cta-ink); border-color: var(--cta); font-weight: 600; }
 .btn.primary:hover:not(:disabled) { background: var(--cta); opacity: 0.85; }
 .btn.small { padding: 5px 10px; font-size: 13px; margin-top: 10px; }
@@ -440,3 +442,14 @@ main.readonly input, main.readonly .select, main.readonly textarea, main.readonl
 .race-control .rc-pits.is-waiting, .race-control .rc-pits.is-closed { color: var(--block); font-weight: 600; }
 .race-control .rc-inc { margin-top: 10px; }
 .race-control .rc-inc strong { font-size: 1.4em; font-variant-numeric: tabular-nums; }
+
+/* Undo / redo and earlier versions */
+.history-btns { display: flex; gap: 2px; align-items: center; }
+.history-btns .icon-btn { width: 30px; height: 30px; }
+.versions-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; z-index: 50; padding: 16px; }
+.versions { background: var(--surface); color: var(--ink); border-radius: var(--radius); box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25); width: min(520px, 100%); max-height: 80vh; overflow: auto; padding: 18px 20px; }
+.versions h2 { margin: 0 0 4px; font-size: 18px; }
+.versions ul { list-style: none; padding: 0; margin: 12px 0; }
+.versions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.versions li .btn.small { margin-top: 0; }
+.versions-foot { display: flex; justify-content: flex-end; }

@@ -281,3 +281,30 @@ export function Select<T extends string>(props: {
     </>
   );
 }
+
+/**
+ * A button for a change that throws data away: the first click asks "Yes, …?" in place for a
+ * few seconds, and only a second click does it.
+ */
+export function ConfirmButton(props: { label: string; confirm: string; onConfirm: () => void; className?: string; title?: string; disabled?: boolean }) {
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!asking) return;
+    const t = setTimeout(() => setAsking(false), 4000);
+    return () => clearTimeout(t);
+  }, [asking]);
+  return (
+    <button
+      className={`${props.className ?? 'btn small'}${asking ? ' danger' : ''}`}
+      title={props.title}
+      disabled={props.disabled}
+      onClick={() => {
+        if (!asking) return setAsking(true);
+        setAsking(false);
+        props.onConfirm();
+      }}
+    >
+      {asking ? props.confirm : props.label}
+    </button>
+  );
+}
