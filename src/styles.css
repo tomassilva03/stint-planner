@@ -476,3 +476,5 @@ main.readonly input, main.readonly .select, main.readonly textarea, main.readonl
 .race-next-num { color: var(--muted); font-variant-numeric: tabular-nums; }
 .race-next-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 560px) { .race-row { grid-template-columns: 1fr; gap: 8px; } .race-view { gap: 8px; } }
+
+.btn.tiny.is-asking { background: var(--block); color: #fff; }

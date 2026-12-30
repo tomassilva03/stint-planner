@@ -245,6 +245,9 @@ export interface Plan {
   checklist: ChecklistItem[];
   practice: Practice;
   raceControl: RaceControl;
+
+  /** Live: helper stops marked "not a stint end" (a penalty or a repair), never filled in again */
+  ignoredLiveIds?: string[];
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
