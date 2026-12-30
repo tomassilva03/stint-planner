@@ -19,7 +19,7 @@ export interface StrategyPreset {
 }
 
 export const PRESETS: StrategyPreset[] = [
-  { id: 'plan', name: 'Your plan', description: 'The stints as planned, each tank run to the last full lap.', reserveLaps: 0, save: 'plan' },
+  { id: 'plan', name: 'Your plan', description: 'The stints as planned, with the fuel reserve set in Race setup.', reserveLaps: 0, save: 'plan' },
   { id: 'aggressive', name: 'Aggressive', description: 'Every tank to the last full lap, saving fuel all race if it saves a stop.', reserveLaps: 0, save: 'best' },
   { id: 'balanced', name: 'Balanced', description: 'Half a lap of fuel in hand at every stop, normal pace.', reserveLaps: 0.5, save: 'never' },
   { id: 'conservative', name: 'Conservative', description: 'A lap and a half of fuel in hand at every stop, normal pace.', reserveLaps: 1.5, save: 'never' },
@@ -68,7 +68,7 @@ function fresh(plan: Plan): Plan {
  */
 function variant(plan: Plan, reserveLaps: number, type: StintType): Plan {
   const p = fresh(plan);
-  return normalize({ ...p, stints: p.stints.map((s) => ({ ...s, type })), fuel: { ...p.fuel, tankL: p.fuel.tankL - reserveLaps * p.fuel.perLapL } });
+  return normalize({ ...p, stints: p.stints.map((s) => ({ ...s, type })), fuel: { ...p.fuel, reserveLaps } });
 }
 
 function result(preset: StrategyPreset, plan: Plan, p: Plan): StrategyResult {

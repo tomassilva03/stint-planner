@@ -1,4 +1,4 @@
-import { lapsPerStint } from '../engine';
+import { lapsPerStint, reserveL } from '../engine';
 import { setPitTimes, stopSecFrom, uid, type Plan } from '../model';
 import { duration, inputUtcToIso, isoToInputUtc, lapTime, parseHm, parseLapTime } from '../time';
 import { Field, Labeled, NumberField } from '../ui';
@@ -61,6 +61,18 @@ export function Setup({ plan, update, calc }: ViewProps) {
           </Labeled>
           <Labeled label="Fuel per lap" htmlFor="fu-lap" unit="L">
             <NumberField id="fu-lap" className="input" value={plan.fuel.perLapL} min={0} onCommit={(v) => set((p) => void (p.fuel.perLapL = v))} />
+          </Labeled>
+          <Labeled
+            label="Fuel reserve"
+            htmlFor="fu-reserve"
+            unit="laps"
+            hint={
+              (plan.fuel.reserveLaps ?? 0) > 0
+                ? `${reserveL(plan).toFixed(1)} L kept in the tank at every stop, in case fuel use runs high.`
+                : 'Each stint runs to the last full lap. 0.5 keeps half a lap in hand.'
+            }
+          >
+            <NumberField id="fu-reserve" className="input" value={plan.fuel.reserveLaps ?? 0} min={0} step={0.1} onCommit={(v) => set((p) => void (p.fuel.reserveLaps = v))} />
           </Labeled>
           <Labeled
             label={plan.mode === 'solo' ? 'Lap time' : 'Fallback lap time'}

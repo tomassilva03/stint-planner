@@ -151,6 +151,8 @@ export interface Plan {
     /** Fuel-saving stints: lap time and fuel use multipliers */
     saveLapFactor: number;
     saveFuelFactor: number;
+    /** Laps of fuel kept in the tank at every stop as a safety margin (0 = run to the last full lap) */
+    reserveLaps?: number;
   };
   pit: {
     /** Pit lane loss plus refuel, seconds. Worked out from the two fields below when both are set. */
@@ -238,7 +240,7 @@ export function newPlan(mode: Mode = 'team'): Plan {
     mode,
     eventKind: 'special',
     event: { sessionStart: start.toISOString(), greenFlagOffsetMin: 40, durationMin: 6 * 60, simStart: '12:00', track: '', car: '' },
-    fuel: { tankL: 100, perLapL: 3, saveLapFactor: 1.01, saveFuelFactor: 0.99 },
+    fuel: { tankL: 100, perLapL: 3, saveLapFactor: 1.01, saveFuelFactor: 0.99, reserveLaps: 0.5 },
     pit: { stopSec: 60, tireSec: 25, tiresByDefault: true },
     baseLapTime: 100,
     todPeriods: defaultTod(),
@@ -272,7 +274,8 @@ export function migrate(raw: any): Plan {
     ...base,
     ...raw,
     event: { ...base.event, ...raw?.event },
-    fuel: { ...base.fuel, ...raw?.fuel },
+    // Plans from before the reserve existed keep running to the last full lap
+    fuel: { ...base.fuel, reserveLaps: 0, ...raw?.fuel },
     pit: { ...base.pit, ...raw?.pit },
     rules: {
       safetyCar: { ...base.rules.safetyCar, ...raw?.rules?.safetyCar },
