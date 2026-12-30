@@ -1,7 +1,7 @@
 // Applies race events from the iRacing helper to a plan.
-import { compute, raceWindow } from '../engine';
+import { compute, plannedRaceWindow, raceWindow } from '../engine';
 import type { Plan } from '../model';
-import type { LiveEvent } from './protocol';
+import type { LiveEvent, LiveState } from './protocol';
 
 const HOUR = 3600_000;
 
@@ -116,4 +116,32 @@ export function applyEvents(plan: Plan, events: LiveEvent[]): Plan {
   let p = plan;
   for (const ev of events) p = applyEvent(p, ev) ?? p;
   return p;
+}
+
+/** Only a race clock within this much of the planned end is taken as this plan's race */
+const CLOCK_WINDOW_MS = 45 * 60_000;
+/** Smaller differences are left alone, so two PCs whose clocks differ a little don't keep rewriting it */
+const CLOCK_STEP_MS = 5_000;
+
+/**
+ * Sets the plan's race end from iRacing's time remaining, so a start that runs late (or early)
+ * moves the final stint, the splash and every "expected end" with it. Only while this plan's race
+ * clock is running, and never for the demo plan (it sets its own start).
+ */
+export function syncRaceClock(plan: Plan, state: LiveState | null, now: number): Plan | null {
+  if (!state?.connected || !state.isRace || state.sessionTimeRemain == null) return null;
+  if (plan.event.track === DEMO_TRACK) return null;
+  // iRacing counts the race clock down from the green flag; before it (and after) it says something else
+  const full = plan.event.durationMin * 60;
+  if (state.sessionTimeRemain <= 0 || state.sessionTimeRemain > full + 60) return null;
+  // Before the first lap, iRacing also counts down the grid; only a nearly full clock is the race's
+  if (state.lapsCompleted < 1 && state.sessionTimeRemain < full - 300) return null;
+  const end = now + state.sessionTimeRemain * 1000;
+  const planned = plannedRaceWindow(plan);
+  if (Math.abs(end - planned.raceEnd) > CLOCK_WINDOW_MS) return null;
+  // Once the clock has run out, the session's time remaining is the cool-down, not the race
+  const current = raceWindow(plan);
+  if (now >= current.raceEnd || now < planned.raceStart - CLOCK_WINDOW_MS) return null;
+  if (Math.abs(end - current.raceEnd) < CLOCK_STEP_MS) return null;
+  return { ...plan, event: { ...plan.event, liveEndAt: new Date(Math.round(end / 1000) * 1000).toISOString() } };
 }

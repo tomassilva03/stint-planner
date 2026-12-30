@@ -455,3 +455,5 @@ main.readonly input, main.readonly .select, main.readonly textarea, main.readonl
 .versions-foot { display: flex; justify-content: flex-end; }
 
 .tod-basis { margin: 4px 0 10px; display: inline-flex; }
+
+.clock-note { margin: 6px 0 0; }
