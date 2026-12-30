@@ -108,6 +108,20 @@ export class Detector {
     return out;
   }
 
+  /**
+   * Picks up a race already under way (the helper restarted): its events become the history,
+   * and the green laps refill the pace and fuel averages. Call before the first sample.
+   */
+  resume(events: LiveEvent[]) {
+    this.history.push(...events);
+    for (const e of events) {
+      if (e.kind === 'finish') this.finished = true;
+      if (e.kind !== 'lap' || !e.green) continue;
+      if (e.lapTime) this.greenLaps = [...this.greenLaps, e.lapTime].slice(-AVG_LAPS);
+      if (e.fuelUsed) this.greenFuel = [...this.greenFuel, e.fuelUsed].slice(-AVG_LAPS);
+    }
+  }
+
   private finishLap(s: Sample): LiveEvent {
     const l = this.pending!;
     this.pending = null;
