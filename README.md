@@ -154,6 +154,19 @@ To share a plan: open it, press **Save to my account**, then **Share** and add y
 They sign in with that email and the plan appears in their list. Viewers can see everything but not
 change it.
 
+While Google sign-in is in Testing mode, Google only lets in the accounts listed under **Test users**
+(Google Cloud console → Google Auth Platform → Audience), so add every teammate there. Supabase's
+built-in email only sends to members of your Supabase organisation, so email sign-in doesn't work
+for other teammates unless you set up your own SMTP.
+
+### 4. Keep Supabase awake
+
+A free Supabase project pauses after about a week without use. The **Keep Supabase awake** workflow
+(`.github/workflows/supabase-keepalive.yml`) reads the database every three days so it stays on. Add
+two repository secrets under **Settings → Secrets and variables → Actions**: `SUPABASE_URL` and
+`SUPABASE_ANON_KEY`, the same values as on Vercel. GitHub stops scheduled workflows in a repository with
+no commits for 60 days; run it once by hand from the Actions tab to turn it back on.
+
 ### Notes
 
 - Plans you made before signing in stay on that device until you press **Save to my account**.
