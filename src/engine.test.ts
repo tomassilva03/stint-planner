@@ -162,3 +162,25 @@ describe('Nürburgring 24h team plan matches the team spreadsheet', () => {
     });
   });
 });
+
+describe('time-of-day periods by time into the race', () => {
+  it('picks the period from the time since the green flag, past 24 hours too', () => {
+    const p = newPlan('solo');
+    p.event = { ...p.event, durationMin: 30 * 60, simStart: '15:00' };
+    p.baseLapTime = 100;
+    p.todBasis = 'race';
+    p.todPeriods = [
+      { id: 'a', label: 'Start', start: '0:00', factor: 1 },
+      { id: 'b', label: 'Night', start: '6:00', factor: 0.99 },
+      { id: 'c', label: 'Day 2', start: '25:00', factor: 1.01 },
+    ];
+    const c = compute(normalize(p));
+    const at = (h: number) => c.active.find((s) => s.start - c.raceStart >= h * 3600_000)!;
+    expect(c.active[0].todLabel).toBe('Start');
+    expect(at(7).todLabel).toBe('Night');
+    expect(at(26).todLabel).toBe('Day 2');
+    // Read as in-sim time of day instead, the green flag at 15:00 sim already falls after 6:00
+    p.todBasis = 'sim';
+    expect(compute(normalize(p)).active[0].todLabel).toBe('Night');
+  });
+});

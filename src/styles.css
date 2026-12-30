@@ -423,3 +423,5 @@ textarea.input { resize: vertical; }
 main.readonly input, main.readonly .select, main.readonly textarea, main.readonly .btn, main.readonly .icon-btn, main.readonly .cell { pointer-events: none; opacity: 0.75; }
 .menu .btn { text-align: center; }
 .menu .btn.primary { background: var(--cta); color: var(--cta-ink); border-color: var(--cta); }
+
+.tod-basis { margin: 4px 0 10px; display: inline-flex; }

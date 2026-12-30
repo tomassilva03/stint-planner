@@ -5,6 +5,7 @@ import { Field, Labeled, NumberField } from '../ui';
 import type { ViewProps } from './Overview';
 
 export function Setup({ plan, update, calc }: ViewProps) {
+  const raceBasis = plan.todBasis === 'race';
   const set = (fn: (p: Plan) => void) =>
     update((p) => {
       const copy = structuredClone(p);
@@ -135,13 +136,24 @@ export function Setup({ plan, update, calc }: ViewProps) {
 
       <section className="panel">
         <h2>Time-of-day pace</h2>
-        <p className="hint">Each stint uses the factor for the in-sim time when it starts. 0.99 means 1% faster (cooler track).</p>
+        <p className="hint">
+          Each stint uses the factor for the period it starts in. 0.99 means 1% faster (cooler track).
+          {raceBasis ? ' Periods start at a time into the race, counted from the green flag.' : ' Periods start at an in-sim time of day.'}
+        </p>
+        <div className="seg tod-basis" role="radiogroup" aria-label="Periods start at">
+          <button role="radio" aria-checked={!raceBasis} className={!raceBasis ? 'on' : ''} onClick={() => set((p) => void (p.todBasis = 'sim'))}>
+            In-sim time of day
+          </button>
+          <button role="radio" aria-checked={raceBasis} className={raceBasis ? 'on' : ''} onClick={() => set((p) => void (p.todBasis = 'race'))}>
+            Time into the race
+          </button>
+        </div>
         <div className="table-wrap">
           <table className="table edit">
             <thead>
               <tr>
                 <th>Period</th>
-                <th>Starts (sim)</th>
+                <th>{raceBasis ? 'Starts (h:mm into the race)' : 'Starts (sim)'}</th>
                 <th>Factor</th>
                 <th className="num">Lap time</th>
                 <th />
@@ -154,7 +166,21 @@ export function Setup({ plan, update, calc }: ViewProps) {
                     <Field id={`tod-label-${t.id}`} ariaLabel="Period name" className="input" value={t.label} onCommit={(v) => set((p) => void (p.todPeriods[i].label = v))} />
                   </td>
                   <td>
-                    <input id={`tod-start-${t.id}`} aria-label="Starts at" className="input" type="time" value={t.start} onChange={(e) => e.target.value && set((p) => void (p.todPeriods[i].start = e.target.value))} />
+                    {raceBasis ? (
+                      <Field
+                        id={`tod-start-${t.id}`}
+                        ariaLabel="Starts this long into the race"
+                        className="input short"
+                        value={t.start}
+                        placeholder="4:00"
+                        onCommit={(v) => {
+                          const m = /^\s*(\d{1,3})(?::(\d{1,2}))?\s*$/.exec(v);
+                          if (m) set((p) => void (p.todPeriods[i].start = `${Number(m[1])}:${String(Number(m[2] ?? 0)).padStart(2, '0')}`));
+                        }}
+                      />
+                    ) : (
+                      <input id={`tod-start-${t.id}`} aria-label="Starts at" className="input" type="time" value={t.start} onChange={(e) => e.target.value && set((p) => void (p.todPeriods[i].start = e.target.value))} />
+                    )}
                   </td>
                   <td>
                     <NumberField id={`tod-factor-${t.id}`} ariaLabel="Lap time factor" className="input short" value={t.factor} min={0.5} onCommit={(v) => set((p) => void (p.todPeriods[i].factor = v))} />

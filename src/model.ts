@@ -165,6 +165,12 @@ export interface Plan {
   /** Used in solo mode, and in team mode when no driver lap times are set */
   baseLapTime: number;
   todPeriods: TodPeriod[];
+  /**
+   * What a period's start means: the in-sim time of day ("sim", the default) or the time
+   * since the green flag ("race", "4:00" = four hours in). Race time suits a race whose sim
+   * clock runs faster than real time, and plans copied from a sheet that counts race hours.
+   */
+  todBasis?: 'sim' | 'race';
   drivers: Driver[];
   /** driverId -> slot start (UTC ISO) -> status */
   availability: Record<string, Record<string, Avail>>;
