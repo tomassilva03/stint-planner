@@ -28,6 +28,8 @@ export interface TeamSummary {
   lastStopSec: number | null;
   /** Latest laps, newest last */
   laps: LapRecord[];
+  /** Laps that brought incident points, for the league's incident count */
+  incidents?: { at: number; points: number }[];
 }
 
 export interface EngineerFeed {
@@ -58,13 +60,18 @@ export function summarise(events: LiveEvent[]): TeamSummary {
   const stops = events.filter((e) => e.kind === 'pitExit' && e.stopped);
   const last = stops[stops.length - 1];
   const laps: LapRecord[] = [];
+  const incidents: { at: number; points: number }[] = [];
   for (const e of events)
-    if (e.kind === 'lap') laps.push({ lap: e.lapsCompleted, time: e.lapTime, fuel: e.fuelUsed, green: e.green });
+    if (e.kind === 'lap') {
+      laps.push({ lap: e.lapsCompleted, time: e.lapTime, fuel: e.fuelUsed, green: e.green });
+      if (e.incidents) incidents.push({ at: Date.parse(e.at), points: e.incidents });
+    }
   return {
     stops: stops.length,
     lastStopLap: last?.lapsCompleted ?? null,
     lastStopSec: last?.kind === 'pitExit' ? last.stopSec : null,
     laps: laps.slice(-RECENT_LAPS),
+    incidents,
   };
 }
 

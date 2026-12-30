@@ -88,6 +88,33 @@ export interface LeagueRules {
   /** Line-up rules: how many drivers, and the qualifier starts the race */
   lineup: { enabled: boolean; minDrivers: number; maxDrivers: number; qualifierStarts: boolean };
   minPitStops: { enabled: boolean; count: number };
+  /**
+   * The league's own incident count (VSCA 9.3): a drive-through at `first` points and every
+   * `every` points after; one point comes off per `removeEveryMin` minutes without a new one.
+   */
+  incidents: { enabled: boolean; first: number; every: number; removeEveryMin: number };
+}
+
+/** A full course yellow called by the league's race control (not iRacing's caution) */
+export interface FcyPeriod {
+  id: string;
+  /** When race control called it (UTC ISO) */
+  start: string;
+  /** Short FCY: the pits stay closed throughout */
+  short?: boolean;
+  /** When race control opened the pits */
+  pitsOpenAt?: string;
+  /** When the pit window closed; closed for the rest of this FCY */
+  pitsClosedAt?: string;
+  /** Back to green */
+  end?: string;
+}
+
+/** What the league's race control does during the race, marked by hand on the Race engineer tab */
+export interface RaceControl {
+  fcy: FcyPeriod[];
+  /** The incident total from race control's latest message, to count on from */
+  incidentBase?: { total: number; at: string };
 }
 
 export interface ChecklistItem {
@@ -204,6 +231,7 @@ export interface Plan {
   };
   checklist: ChecklistItem[];
   practice: Practice;
+  raceControl: RaceControl;
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -216,6 +244,7 @@ export const defaultRules = (): LeagueRules => ({
   driverTime: { enabled: false, minMinutes: 0, maxMinutes: 0, maxStintMinutes: 0, inCarTime: false },
   lineup: { enabled: false, minDrivers: 0, maxDrivers: 0, qualifierStarts: false },
   minPitStops: { enabled: false, count: 0 },
+  incidents: { enabled: false, first: 10, every: 5, removeEveryMin: 15 },
 });
 
 export const defaultChecklist = (): ChecklistItem[] => [
@@ -272,6 +301,7 @@ export function newPlan(mode: Mode = 'team'): Plan {
     notes: { qualifyingDriver: '', registeringDrivers: '', goals: '', retirement: '', comms: '', setupLink: '', practice: '', general: '' },
     checklist: defaultChecklist(),
     practice: { recording: false, laps: [], stops: [] },
+    raceControl: { fcy: [] },
   };
 }
 
@@ -314,8 +344,8 @@ export function vscaLimitsFor(durationMin: number) {
 
 /**
  * Set the plan up for a VSCA race: league rules, fuel and tyres together (IMSA branding),
- * no tyre set limit, in-car drive time with the limits for this race length, and the
- * qualifier starts. Safety car settings are left alone.
+ * no tyre set limit, in-car drive time with the limits for this race length, the
+ * qualifier starts, and VSCA's incident count. Safety car settings are left alone.
  */
 export function applyVsca(plan: Plan): Plan {
   const v = vscaLimitsFor(plan.event.durationMin);
@@ -329,6 +359,7 @@ export function applyVsca(plan: Plan): Plan {
       tyreSets: { ...plan.rules.tyreSets, enabled: false },
       driverTime: { enabled: true, minMinutes: v.minMinutes, maxMinutes: v.maxMinutes, maxStintMinutes: 0, inCarTime: true },
       lineup: { enabled: true, minDrivers: v.minDrivers, maxDrivers: v.maxDrivers, qualifierStarts: true },
+      incidents: { enabled: true, first: 10, every: 5, removeEveryMin: 15 },
     },
   };
 }
@@ -348,6 +379,7 @@ export function migrate(raw: any): Plan {
       driverTime: { ...base.rules.driverTime, ...raw?.rules?.driverTime },
       lineup: { ...base.rules.lineup, ...raw?.rules?.lineup },
       minPitStops: { ...base.rules.minPitStops, ...raw?.rules?.minPitStops },
+      incidents: { ...base.rules.incidents, ...raw?.rules?.incidents },
     },
     notes: { ...base.notes, ...raw?.notes },
     todPeriods: raw?.todPeriods ?? base.todPeriods,
@@ -356,6 +388,7 @@ export function migrate(raw: any): Plan {
     stints: raw?.stints ?? [],
     checklist: raw?.checklist ?? base.checklist,
     practice: { ...base.practice, ...raw?.practice, laps: raw?.practice?.laps ?? [], stops: raw?.practice?.stops ?? [] },
+    raceControl: { ...base.raceControl, ...raw?.raceControl, fcy: raw?.raceControl?.fcy ?? [] },
     schema: 1,
   };
 }

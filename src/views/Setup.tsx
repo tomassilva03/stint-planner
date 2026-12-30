@@ -237,7 +237,7 @@ function LeagueRules({ plan, set }: { plan: Plan; set: (fn: (p: Plan) => void) =
         </button>
         <span className="hint">
           For a {hm(vsca.durationMin)} race: {vsca.minDrivers === vsca.maxDrivers ? vsca.minDrivers : `${vsca.minDrivers} to ${vsca.maxDrivers}`} drivers,{' '}
-          {hm(vsca.minMinutes)} to {hm(vsca.maxMinutes)} each in the car, fuel and tyres together, the qualifier starts. Safety cars stay as they are.
+          {hm(vsca.minMinutes)} to {hm(vsca.maxMinutes)} each in the car, fuel and tyres together, the qualifier starts, incidents counted VSCA's way. Safety cars stay as they are.
         </span>
       </div>
       <div className="rules">
@@ -335,6 +335,26 @@ function LeagueRules({ plan, set }: { plan: Plan; set: (fn: (p: Plan) => void) =
             )}
           </div>
         )}
+        <div className="rule">
+          <label className="check rule-head">
+            <input type="checkbox" id="rule-inc" checked={r.incidents.enabled} onChange={(e) => set((p) => void (p.rules.incidents.enabled = e.target.checked))} />
+            League incident count
+          </label>
+          <p className="hint">Counted on the Race engineer tab from the helper's incident points, instead of iRacing's own count.</p>
+          {r.incidents.enabled && (
+            <div className="form-grid">
+              <Labeled label="First drive-through at" htmlFor="inc-first" unit="x">
+                <NumberField id="inc-first" className="input" value={r.incidents.first} min={1} onCommit={(v) => set((p) => void (p.rules.incidents.first = Math.round(v)))} />
+              </Labeled>
+              <Labeled label="Then every" htmlFor="inc-every" unit="x">
+                <NumberField id="inc-every" className="input" value={r.incidents.every} min={1} onCommit={(v) => set((p) => void (p.rules.incidents.every = Math.round(v)))} />
+              </Labeled>
+              <Labeled label="1x off every" htmlFor="inc-clean" unit="clean min">
+                <NumberField id="inc-clean" className="input" value={r.incidents.removeEveryMin} min={1} onCommit={(v) => set((p) => void (p.rules.incidents.removeEveryMin = Math.round(v)))} />
+              </Labeled>
+            </div>
+          )}
+        </div>
         <div className="rule">
           <label className="check rule-head">
             <input type="checkbox" id="rule-stops" checked={r.minPitStops.enabled} onChange={(e) => set((p) => void (p.rules.minPitStops.enabled = e.target.checked))} />

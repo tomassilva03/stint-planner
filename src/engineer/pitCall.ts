@@ -6,6 +6,7 @@ import type { RaceCalc } from '../engine';
 import type { Plan } from '../model';
 import { decide, type Severity } from '../strategy/decision';
 import type { RaceState } from '../strategy/estimator';
+import type { FcyPits } from '../racecontrol/fcy';
 
 export interface CallOption {
   label: string;
@@ -53,6 +54,8 @@ export interface PitCall {
   addIsFull: boolean;
   nextDriver: string | null;
   timeRemaining: number | null;
+  /** The league's full course yellow: where the pits stand; null under green */
+  fcy?: FcyPits | null;
 }
 
 /** Fuel kept in hand at the flag when working out a splash, laps */
@@ -86,17 +89,27 @@ export function pitCall(plan: Plan, calc: RaceCalc, race: RaceState): PitCall {
     addIsFull = need >= tank;
   }
 
+  // Under the league's FCY the pits are shut until race control opens them, and shut again
+  // once the window passes: never call the car in then.
+  const shut = race.fcy === 'waiting' || race.fcy === 'closed';
+  const fcyReasons = race.fcy === 'waiting'
+    ? ['Full course yellow: the pits open only when race control says so. Stopping before that is penalised.']
+    : race.fcy === 'closed'
+      ? ['Full course yellow: the pit window has closed, and the pits stay closed until green.']
+      : race.fcy === 'open'
+        ? [`Pits open under the full course yellow: a stop now costs about ${Math.round(plan.rules.safetyCar.pitSec)} s.`]
+        : [];
   const against = !r ? '' : r.baseline === r.stay ? 'the plan' : `stopping on lap ${r.baseline.stopLap}`;
   const round = (x: number, d = 2) => Math.round(x * 10 ** d) / 10 ** d;
   return {
-    severity: r?.severity ?? null,
-    call: r?.best.label ?? null,
-    boxThisLap: r?.best.lapsToStop === 1,
+    severity: shut && r ? (r.stay.risky ? 'critical' : 'stable') : r?.severity ?? null,
+    call: shut ? (r?.stay.risky ? 'Pits closed (FCY): save fuel until they open' : 'Pits closed (FCY): stay out') : r?.best.label ?? null,
+    boxThisLap: !shut && r?.best.lapsToStop === 1,
     stopLap,
     gainSec: r && r.best !== r.baseline ? round(r.best.gainSec, 1) : null,
     against,
     confidence: r ? round(r.confidence) : round(race.confidence),
-    reasons: r?.reasons ?? [],
+    reasons: [...fcyReasons, ...(r?.reasons ?? [])],
     options: (r?.options ?? []).map((o) => ({
       label: o.label,
       stopLap: o.stopLap,
@@ -125,5 +138,6 @@ export function pitCall(plan: Plan, calc: RaceCalc, race: RaceState): PitCall {
     addIsFull,
     nextDriver: calc.active[race.stintIndex + 1]?.driver?.name ?? null,
     timeRemaining: T,
+    fcy: race.fcy,
   };
 }

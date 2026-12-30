@@ -86,12 +86,21 @@ Switch a plan to **League** at the top, then turn rules on under Race setup → 
 - **Use VSCA rules** fills these in for the race length (VSCA 2027 regulations 7.1.1 and 7.2.2),
   and turns on *Fuel and tyres at the same time* under Pit stops (iRacing's IMSA branding: a tyre
   change only costs the time it outlasts the refuel).
+- **League incident count**: the league's own count (VSCA 9.3) on the Race engineer tab, from the
+  helper's incident points per lap: a drive-through at 10x and every 5x after, 1x off per 15 clean
+  minutes, and a button to correct it from race control's message.
 - **Minimum pit stops**: warns when the plan has fewer stops than required.
 
 **Drive time** (Overview and Race engineer tabs) shows each driver's time in the car so far, by the
 flag, what is still needed for the minimum and what is left before the maximum, with a running
 timer for whoever is in the car and a list of every spell. With the helper running, driver changes
 and stop lengths come from iRacing; otherwise they are estimated from the plan (marked ~).
+
+**Race control** (Race engineer tab, league plans): iRacing stays green during a league's full course
+yellow, so mark it by hand: *FCY* or *Short FCY*, then *Pits open*, *Pits closed* and *Green*, as race
+control announces them. It is saved in the plan, so teammates see it. While the pits are closed the
+pit call never says box; once they open, a stop is costed as a stop under caution; laps under yellow
+stay out of the pace and fuel estimates.
 
 ## Live data from iRacing (optional)
 

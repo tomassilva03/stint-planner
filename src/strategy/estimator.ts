@@ -5,6 +5,7 @@
 // Estimation only. It never decides anything and never changes the plan; the
 // decision engine reads RaceState. Pure and deterministic: the same events give the
 // same state, so recorded races replay exactly in tests.
+import { currentFcy, fcyPits, markFcyLaps, type FcyPits } from '../racecontrol/fcy';
 import type { RaceCalc, StintCalc } from '../engine';
 import type { Plan } from '../model';
 import type { LiveEvent, LiveState } from '../live/protocol';
@@ -93,6 +94,8 @@ export interface RaceState {
   /** Seconds left in the race */
   timeRemaining: number | null;
   caution: boolean;
+  /** The league's full course yellow, marked by hand: where the pits stand; null under green */
+  fcy: FcyPits | null;
   onPitRoad: boolean;
   pace: PaceEstimate;
   fuel: FuelEstimate;
@@ -187,7 +190,10 @@ export function estimateRace(plan: Plan, calc: RaceCalc, events: LiveEvent[], st
   if (!stint) return null;
   const lapsBefore = ends[ends.length - 1] ?? 0;
 
-  const lapEvents = raceLaps(events);
+  // Laps under the league's FCY aren't green, even though iRacing says they are
+  const lapEvents = raceLaps(markFcyLaps(plan, events));
+  const fcyNow = currentFcy(plan);
+  const fcy = fcyNow ? fcyPits(fcyNow) : null;
   const stintOf = (lap: number) => {
     const k = ends.findIndex((end) => lap <= end);
     return k < 0 ? stintIndex : k;
@@ -335,7 +341,9 @@ export function estimateRace(plan: Plan, calc: RaceCalc, events: LiveEvent[], st
     isFinalStint,
     driverName: state?.driverName ?? '',
     timeRemaining,
-    caution: state?.caution ?? false,
+    // A stop is cheap under a caution, or once race control opens the pits under an FCY
+    caution: (state?.caution ?? false) || fcy === 'open',
+    fcy,
     onPitRoad: state?.onPitRoad ?? false,
     pace,
     fuel,

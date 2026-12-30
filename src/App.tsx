@@ -333,7 +333,7 @@ export default function App() {
             case 'notes':
               return <Notes {...props} />;
             case 'engineer':
-              return <Engineer plan={plan} calc={calc} tz={tz} live={live} engineer={engineer} signedIn={!!cloud.session} />;
+              return <Engineer plan={plan} calc={calc} tz={tz} update={update} readOnly={cloud.readOnly} live={live} engineer={engineer} signedIn={!!cloud.session} />;
             default:
               return <Overview {...props} />;
           }

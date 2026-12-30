@@ -431,3 +431,12 @@ main.readonly input, main.readonly .select, main.readonly textarea, main.readonl
 .dt-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
 .dt-bar i { position: absolute; top: -2px; bottom: -2px; width: 2px; background: currentColor; opacity: 0.5; }
 .preset { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 12px; }
+
+/* Race control */
+.race-control .rc-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.race-control .rc-actions { display: inline-flex; gap: 8px; align-items: center; margin-left: auto; }
+.race-control.is-fcy { border-left: 4px solid var(--daylight); background: var(--tent-soft); }
+.race-control .rc-pits.is-open { color: var(--open); font-weight: 600; }
+.race-control .rc-pits.is-waiting, .race-control .rc-pits.is-closed { color: var(--block); font-weight: 600; }
+.race-control .rc-inc { margin-top: 10px; }
+.race-control .rc-inc strong { font-size: 1.4em; font-variant-numeric: tabular-nums; }
