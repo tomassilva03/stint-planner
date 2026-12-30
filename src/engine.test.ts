@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { autoAssign, compute, normalize, spreadSafetyCars } from './engine';
-import { newPlan } from './model';
+import { autoAssign, compute, lapsPerStint, normalize, spreadSafetyCars } from './engine';
+import { migrate, newPlan } from './model';
 import { samplePlan } from './sample';
 import { NURBURGRING_SHEET_ENDS, nurburgringPlan } from './samples/nurburgring';
 
@@ -160,5 +160,23 @@ describe('Nürburgring 24h team plan matches the team spreadsheet', () => {
       const diff = Math.abs(Date.parse(`2000-01-01T${got}Z`) - Date.parse(`2000-01-01T${want}Z`));
       expect(diff, `stint ${i + 1}: ${got} vs ${want}`).toBeLessThanOrEqual(1000);
     });
+  });
+});
+
+describe('fuel reserve', () => {
+  it('keeps the reserve in the tank at every stop', () => {
+    const p = newPlan('solo');
+    p.fuel = { ...p.fuel, tankL: 100, perLapL: 3, reserveLaps: 0 };
+    expect(lapsPerStint(p, 'standard')).toBe(33); // 99 L burnt, 1 L left
+    p.fuel.reserveLaps = 0.5;
+    expect(lapsPerStint(p, 'standard')).toBe(32); // 1.5 L kept: 98.5 L for laps
+    p.fuel.reserveLaps = 2;
+    expect(lapsPerStint(p, 'standard')).toBe(31);
+  });
+
+  it('leaves plans saved before the reserve existed as they were, and gives new plans half a lap', () => {
+    const old = migrate({ ...newPlan('team'), fuel: { tankL: 100, perLapL: 3, saveLapFactor: 1.01, saveFuelFactor: 0.99 } });
+    expect(old.fuel.reserveLaps).toBe(0);
+    expect(newPlan('team').fuel.reserveLaps).toBe(0.5);
   });
 });

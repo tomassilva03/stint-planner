@@ -43,7 +43,7 @@ function evenPlan(): Plan {
   return {
     ...base,
     event: { ...base.event, sessionStart: new Date(T0).toISOString(), greenFlagOffsetMin: 0, durationMin: 60 },
-    fuel: { ...base.fuel, tankL: 18, perLapL: 3 },
+    fuel: { ...base.fuel, reserveLaps: 0, tankL: 18, perLapL: 3 },
     pit: { stopSec: 100, tireSec: 0, tiresByDefault: false },
     todPeriods: [],
     drivers: [a],

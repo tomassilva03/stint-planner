@@ -1,5 +1,5 @@
 // Stint maths. Mirrors the Sassy Enduro Manager sheet:
-//   laps per stint  = floor(tank / fuel per lap)
+//   laps per stint  = floor((tank - reserve) / fuel per lap)
 //   stint duration  = laps x lap time x (time-of-day factor x driver factor) + pit stop (+ tyres)
 //   final stint     = clipped at race end, laps = ceil(time left / lap time)
 //   next stint      = starts when this one actually ended (live) or was planned to end
@@ -208,10 +208,16 @@ export function baseLapTime(plan: Plan): number {
   return plan.baseLapTime;
 }
 
+/** Litres kept in the tank at every stop as a safety margin */
+export const reserveL = (plan: Plan) => Math.max(0, plan.fuel.reserveLaps ?? 0) * Math.max(0, plan.fuel.perLapL);
+
+/** The fuel a stint can plan to burn: the tank less the reserve */
+export const usableTankL = (plan: Plan) => Math.max(0, plan.fuel.tankL - reserveL(plan));
+
 export function lapsPerStint(plan: Plan, type: StintType): number {
   const perLap = plan.fuel.perLapL * (type === 'save' ? plan.fuel.saveFuelFactor : 1);
   if (perLap <= 0) return 0;
-  return Math.floor(plan.fuel.tankL / perLap + EPS);
+  return Math.floor(usableTankL(plan) / perLap + EPS);
 }
 
 export const slotKey = (t: number, slotMin: number) =>
@@ -291,7 +297,7 @@ export function compute(plan: Plan): RaceCalc {
     const scFuel = scLaps * plan.fuel.perLapL * sc.fuelFactor;
     // Unscheduled time lost in this stint: repairs, a long stop, a penalty
     const lostMs = Math.max(0, s.lostSec ?? 0) * 1000;
-    let greenLaps = scLaps ? Math.max(0, Math.floor((plan.fuel.tankL - scFuel) / greenFuel + EPS)) : lps[s.type];
+    let greenLaps = scLaps ? Math.max(0, Math.floor((usableTankL(plan) - scFuel) / greenFuel + EPS)) : lps[s.type];
     // A stint is only surplus once an earlier one took the flag. If the previous
     // stint pitted just before time ran out, this one still has to finish the race.
     const isSurplus = finished;
@@ -437,7 +443,7 @@ export function compute(plan: Plan): RaceCalc {
     const stintsNow = Math.ceil(totalLaps / lps.standard);
     const targetStints = Math.max(1, stintsNow - 1);
     const targetLapsPerStint = Math.ceil(totalLaps / targetStints);
-    const targetFuelPerLap = Math.round((plan.fuel.tankL / targetLapsPerStint) * 1000) / 1000;
+    const targetFuelPerLap = Math.round((usableTankL(plan) / targetLapsPerStint) * 1000) / 1000;
     saveStop = {
       stintsNow,
       targetStints,
