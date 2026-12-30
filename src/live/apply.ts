@@ -57,6 +57,7 @@ function fillEnd(plan: Plan, i: number, ev: LiveEvent, at: number): Plan {
   st.actualEnd = new Date(at).toISOString();
   st.liveId = ev.id;
   st.lapsAtEnd = ev.lapsCompleted;
+  if (ev.kind === 'pitExit' && ev.stopSec != null && ev.stopSec > 0) st.actualStopSec = ev.stopSec;
   if (before != null && ev.lapsCompleted >= before) st.actualLaps = ev.lapsCompleted - before;
   return next;
 }
@@ -87,9 +88,27 @@ export function alignDemoStart(plan: Plan, ev: LiveEvent): Plan | null {
   return { ...plan, event: { ...plan.event, sessionStart } };
 }
 
+/**
+ * A driver change in the race marks when the next driver took over: it goes on the first
+ * unfinished stint (the one the coming pit exit will end), for the drive time count.
+ */
+export function applyDriverChange(plan: Plan, ev: LiveEvent): Plan | null {
+  if (ev.kind !== 'driverChange') return null;
+  const at = Date.parse(ev.at);
+  if (!inRaceWindow(plan, at)) return null;
+  let i = 0;
+  plan.stints.forEach((s, k) => s.actualEnd && (i = k + 1));
+  if (i >= plan.stints.length) return null;
+  const iso = new Date(at).toISOString();
+  if (plan.stints[i].swapAt === iso) return null;
+  const next = structuredClone(plan);
+  next.stints[i].swapAt = iso;
+  return next;
+}
+
 /** Applies one race event; null when it changes nothing */
 export function applyEvent(plan: Plan, ev: LiveEvent): Plan | null {
-  return alignDemoStart(plan, ev) ?? applyPitExit(plan, ev) ?? applyFinish(plan, ev);
+  return alignDemoStart(plan, ev) ?? applyPitExit(plan, ev) ?? applyFinish(plan, ev) ?? applyDriverChange(plan, ev);
 }
 
 /** Applies every event in order; returns the plan unchanged (same object) when nothing applies. */

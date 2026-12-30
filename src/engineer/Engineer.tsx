@@ -1,6 +1,8 @@
 // The Race engineer tab: follow the race from anywhere. Our car's lap, gaps, fuel and
 // pit state, a live track map, the cars around us on the road, and the standings.
 import { useState } from 'react';
+import type { RaceCalc } from '../engine';
+import { DriverTimePanel } from '../drivertime/DriverTimePanel';
 import type { Plan } from '../model';
 import { displayName } from '../live/names';
 import type { Live } from '../live/useLive';
@@ -14,12 +16,14 @@ import './engineer.css';
 
 interface Props {
   plan: Plan;
+  calc: RaceCalc;
+  tz: (t: number) => number;
   live: Live;
   engineer: EngineerData;
   signedIn: boolean;
 }
 
-export function Engineer({ plan, live, engineer, signedIn }: Props) {
+export function Engineer({ plan, calc, tz, live, engineer, signedIn }: Props) {
   const { feed, origin } = engineer;
   const [classFilter, setClassFilter] = useState<string>('ours');
 
@@ -86,6 +90,8 @@ export function Engineer({ plan, live, engineer, signedIn }: Props) {
           <Stat k="Driver" v={s?.driverName ? name(s.driverName) : '–'} />
         </dl>
       </section>
+
+      <DriverTimePanel plan={plan} calc={calc} tz={tz} />
 
       {!field ? (
         <p className="hint">
@@ -343,7 +349,7 @@ function Stat({ k, v, sub, warn, now }: { k: string; v: string; sub?: string; wa
   );
 }
 
-function NoFeed({ plan, live, engineer, signedIn }: Props) {
+function NoFeed({ plan, live, engineer, signedIn }: Omit<Props, 'calc' | 'tz'>) {
   const share = engineer.share;
   return (
     <div className="engineer">

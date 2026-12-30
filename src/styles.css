@@ -423,3 +423,11 @@ textarea.input { resize: vertical; }
 main.readonly input, main.readonly .select, main.readonly textarea, main.readonly .btn, main.readonly .icon-btn, main.readonly .cell { pointer-events: none; opacity: 0.75; }
 .menu .btn { text-align: center; }
 .menu .btn.primary { background: var(--cta); color: var(--cta-ink); border-color: var(--cta); }
+
+/* Drive time */
+.driver-time tr.now td { background: var(--accent-soft); }
+.driver-time tr.done td { color: var(--muted, inherit); }
+.dt-bar { position: relative; height: 4px; margin-top: 4px; background: var(--line, #ddd); border-radius: 2px; max-width: 220px; }
+.dt-bar span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 2px; }
+.dt-bar i { position: absolute; top: -2px; bottom: -2px; width: 2px; background: currentColor; opacity: 0.5; }
+.preset { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 12px; }

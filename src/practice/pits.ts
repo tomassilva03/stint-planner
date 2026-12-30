@@ -87,6 +87,8 @@ export interface PitSummary {
   laneLossSec: number | null;
   /** Extra time a tyre change adds on top of refuelling */
   tireSec: number | null;
+  /** How long the car sits in the box for a tyre change (fuel and tyres together: the tyre change time) */
+  tireChangeSec: number | null;
   /** Median whole-stop loss, for reference */
   medianLossSec: number | null;
   perStop: Map<string, StopCalc>;
@@ -117,11 +119,13 @@ export function summarizeStops(stops: PracticeStop[], laps: PracticeLap[]): PitS
   const laneLossSec = plain.length ? median(plain.map((s) => loss(s) - s.fillSec)) : null;
   const tyred = withLoss.filter((s) => s.tires);
   const tireSec = laneLossSec != null && tyred.length ? Math.max(0, median(tyred.map((s) => loss(s) - laneLossSec - s.fillSec))!) : null;
+  const tireChangeSec = laneLossSec != null && tyred.length ? Math.max(0, median(tyred.map((s) => loss(s) - laneLossSec))!) : null;
   return {
     stops: used.length,
     fillRate,
     laneLossSec: laneLossSec == null ? null : Math.round(laneLossSec * 10) / 10,
     tireSec: tireSec == null ? null : Math.round(tireSec * 10) / 10,
+    tireChangeSec: tireChangeSec == null ? null : Math.round(tireChangeSec * 10) / 10,
     medianLossSec: median(withLoss.map(loss)),
     perStop,
   };

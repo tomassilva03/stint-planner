@@ -44,6 +44,10 @@ export interface Stint {
   actualLaps?: number;
   /** Live: id of the iRacing pit exit that filled actualEnd, so it is never applied twice */
   liveId?: string;
+  /** Live: pit road entry to exit at the stop that ended this stint, seconds, from the helper */
+  actualStopSec?: number;
+  /** Live: when the next driver took over at the stop after this stint (UTC ISO), from the helper */
+  swapAt?: string;
   /** Live: the car's total race laps when this stint ended */
   lapsAtEnd?: number;
   note?: string;
@@ -70,7 +74,19 @@ export interface LeagueRules {
     pitSec: number;
   };
   tyreSets: { enabled: boolean; setsAvailable: number; includesStartSet: boolean };
-  driverTime: { enabled: boolean; minMinutes: number; maxMinutes: number; maxStintMinutes: number };
+  driverTime: {
+    enabled: boolean;
+    minMinutes: number;
+    maxMinutes: number;
+    maxStintMinutes: number;
+    /**
+     * Count time in the car, as VSCA does: pit stops included (a driver change goes to
+     * the incoming driver) and nothing after the race clock reaches zero. Off: laps only.
+     */
+    inCarTime?: boolean;
+  };
+  /** Line-up rules: how many drivers, and the qualifier starts the race */
+  lineup: { enabled: boolean; minDrivers: number; maxDrivers: number; qualifierStarts: boolean };
   minPitStops: { enabled: boolean; count: number };
 }
 
@@ -161,6 +177,11 @@ export interface Plan {
     laneLossSec?: number;
     /** Refuelling speed, litres per second (0 = not set) */
     fillRate?: number;
+    /**
+     * Fuel and tyres are done at the same time (iRacing IMSA branding). tireSec is then
+     * how long the tyre change takes, and only the part longer than the refuel costs time.
+     */
+    simultaneous?: boolean;
   };
   /** Used in solo mode, and in team mode when no driver lap times are set */
   baseLapTime: number;
@@ -192,7 +213,8 @@ export const DRIVER_COLORS = ['#3b6fd8', '#d9480f', '#2b8a3e', '#ae3ec9', '#e8a3
 export const defaultRules = (): LeagueRules => ({
   safetyCar: { enabled: false, expectedCount: 3, avgLaps: 4, lapTimeFactor: 1.6, fuelFactor: 0.45, pitSec: 30 },
   tyreSets: { enabled: false, setsAvailable: 8, includesStartSet: true },
-  driverTime: { enabled: false, minMinutes: 0, maxMinutes: 0, maxStintMinutes: 0 },
+  driverTime: { enabled: false, minMinutes: 0, maxMinutes: 0, maxStintMinutes: 0, inCarTime: false },
+  lineup: { enabled: false, minDrivers: 0, maxDrivers: 0, qualifierStarts: false },
   minPitStops: { enabled: false, count: 0 },
 });
 
@@ -265,6 +287,52 @@ export function setPitTimes(plan: Plan, patch: { laneLossSec?: number; fillRate?
   return { ...plan, pit: stopSec != null ? { ...pit, stopSec } : pit };
 }
 
+/**
+ * Seconds a tyre change adds to a stop. Normally the tyre time itself; with fuel and tyres
+ * done together, only the part of the tyre change that outlasts the refuel.
+ */
+export function tyreExtraSec(plan: Pick<Plan, 'pit'>): number {
+  const { pit } = plan;
+  if (!pit.simultaneous) return pit.tireSec;
+  const refuel = pit.laneLossSec && pit.laneLossSec > 0 ? Math.max(0, pit.stopSec - pit.laneLossSec) : pit.stopSec;
+  return Math.max(0, pit.tireSec - refuel);
+}
+
+/** VSCA 2027 regulations, sections 7.1.1 and 7.2.2: drivers and drive time by race length */
+export const VSCA_LIMITS = [
+  { durationMin: 160, minDrivers: 2, maxDrivers: 2, minMinutes: 10, maxMinutes: 115 },
+  { durationMin: 360, minDrivers: 2, maxDrivers: 3, minMinutes: 30, maxMinutes: 240 },
+  { durationMin: 600, minDrivers: 2, maxDrivers: 3, minMinutes: 45, maxMinutes: 360 },
+  { durationMin: 720, minDrivers: 2, maxDrivers: 4, minMinutes: 60, maxMinutes: 420 },
+  { durationMin: 1440, minDrivers: 3, maxDrivers: 5, minMinutes: 120, maxMinutes: 780 },
+];
+
+/** The VSCA limits for the race length closest to this plan's */
+export function vscaLimitsFor(durationMin: number) {
+  return VSCA_LIMITS.reduce((a, b) => (Math.abs(b.durationMin - durationMin) < Math.abs(a.durationMin - durationMin) ? b : a));
+}
+
+/**
+ * Set the plan up for a VSCA race: league rules, fuel and tyres together (IMSA branding),
+ * no tyre set limit, in-car drive time with the limits for this race length, and the
+ * qualifier starts. Safety car settings are left alone.
+ */
+export function applyVsca(plan: Plan): Plan {
+  const v = vscaLimitsFor(plan.event.durationMin);
+  return {
+    ...plan,
+    eventKind: 'league',
+    mode: 'team',
+    pit: { ...plan.pit, simultaneous: true },
+    rules: {
+      ...plan.rules,
+      tyreSets: { ...plan.rules.tyreSets, enabled: false },
+      driverTime: { enabled: true, minMinutes: v.minMinutes, maxMinutes: v.maxMinutes, maxStintMinutes: 0, inCarTime: true },
+      lineup: { enabled: true, minDrivers: v.minDrivers, maxDrivers: v.maxDrivers, qualifierStarts: true },
+    },
+  };
+}
+
 /** Fill any fields missing from older or hand-edited saves. */
 export function migrate(raw: any): Plan {
   const base = newPlan(raw?.mode === 'solo' ? 'solo' : 'team');
@@ -278,6 +346,7 @@ export function migrate(raw: any): Plan {
       safetyCar: { ...base.rules.safetyCar, ...raw?.rules?.safetyCar },
       tyreSets: { ...base.rules.tyreSets, ...raw?.rules?.tyreSets },
       driverTime: { ...base.rules.driverTime, ...raw?.rules?.driverTime },
+      lineup: { ...base.rules.lineup, ...raw?.rules?.lineup },
       minPitStops: { ...base.rules.minPitStops, ...raw?.rules?.minPitStops },
     },
     notes: { ...base.notes, ...raw?.notes },

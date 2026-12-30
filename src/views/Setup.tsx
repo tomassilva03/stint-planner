@@ -1,5 +1,5 @@
 import { lapsPerStint } from '../engine';
-import { setPitTimes, stopSecFrom, uid, type Plan } from '../model';
+import { applyVsca, setPitTimes, stopSecFrom, tyreExtraSec, uid, vscaLimitsFor, type Plan } from '../model';
 import { duration, inputUtcToIso, isoToInputUtc, lapTime, parseHm, parseLapTime } from '../time';
 import { Field, Labeled, NumberField } from '../ui';
 import type { ViewProps } from './Overview';
@@ -114,9 +114,26 @@ export function Setup({ plan, update, calc }: ViewProps) {
               <NumberField id="pit-stop" className="input" value={plan.pit.stopSec} min={0} onCommit={(v) => set((p) => void (p.pit.stopSec = v))} />
             )}
           </Labeled>
-          <Labeled label="Extra for four tyres" htmlFor="pit-tyre" unit="s">
+          <Labeled
+            label={plan.pit.simultaneous ? 'Four tyres take' : 'Extra for four tyres'}
+            htmlFor="pit-tyre"
+            unit="s"
+            hint={
+              plan.pit.simultaneous
+                ? `Done while refuelling, so a stop with tyres costs ${Math.round(tyreExtraSec(plan))} s more.${plan.pit.laneLossSec ? '' : ' Fill in pit lane loss for an exact figure.'}`
+                : undefined
+            }
+          >
             <NumberField id="pit-tyre" className="input" value={plan.pit.tireSec} min={0} onCommit={(v) => set((p) => void (p.pit.tireSec = v))} />
           </Labeled>
+          <div className="labeled">
+            <span className="readout-label">Service</span>
+            <label className="check">
+              <input type="checkbox" id="pit-together" checked={!!plan.pit.simultaneous} onChange={(e) => set((p) => void (p.pit.simultaneous = e.target.checked))} />
+              Fuel and tyres at the same time
+            </label>
+            <span className="hint">iRacing's IMSA branding, used by VSCA.</span>
+          </div>
           <div className="labeled">
             <span className="readout-label">New stints</span>
             <label className="check">
@@ -209,9 +226,20 @@ function LeagueRules({ plan, set }: { plan: Plan; set: (fn: (p: Plan) => void) =
     );
   }
   const r = plan.rules;
+  const vsca = vscaLimitsFor(plan.event.durationMin);
+  const hm = (min: number) => duration(min * 60, false);
   return (
     <section className="panel">
       <h2>League rules</h2>
+      <div className="preset">
+        <button className="btn small" id="preset-vsca" onClick={() => set((p) => Object.assign(p, applyVsca(p)))}>
+          Use VSCA rules
+        </button>
+        <span className="hint">
+          For a {hm(vsca.durationMin)} race: {vsca.minDrivers === vsca.maxDrivers ? vsca.minDrivers : `${vsca.minDrivers} to ${vsca.maxDrivers}`} drivers,{' '}
+          {hm(vsca.minMinutes)} to {hm(vsca.maxMinutes)} each in the car, fuel and tyres together, the qualifier starts. Safety cars stay as they are.
+        </span>
+      </div>
       <div className="rules">
         <div className="rule">
           <label className="check rule-head">
@@ -269,6 +297,40 @@ function LeagueRules({ plan, set }: { plan: Plan; set: (fn: (p: Plan) => void) =
                 <Labeled label="Maximum in one go" htmlFor="dt-stint" unit="h:mm" hint="Back-to-back stints count as one spell in the car.">
                   <Field id="dt-stint" className="input" value={duration(r.driverTime.maxStintMinutes * 60, false)} onCommit={(v) => { const m = parseHm(v); if (m != null) set((p) => void (p.rules.driverTime.maxStintMinutes = m)); }} />
                 </Labeled>
+                <div className="labeled">
+                  <span className="readout-label">Counting</span>
+                  <label className="check">
+                    <input type="checkbox" id="dt-incar" checked={!!r.driverTime.inCarTime} onChange={(e) => set((p) => void (p.rules.driverTime.inCarTime = e.target.checked))} />
+                    Time in the car
+                  </label>
+                  <span className="hint">Pit stops count (a driver change goes to the incoming driver) and the clock stops at zero, not at the flag. Off: only time on track.</span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {plan.mode === 'team' && (
+          <div className="rule">
+            <label className="check rule-head">
+              <input type="checkbox" id="rule-lineup" checked={r.lineup.enabled} onChange={(e) => set((p) => void (p.rules.lineup.enabled = e.target.checked))} />
+              Driver line-up
+            </label>
+            <p className="hint">Leave a value at 0 to skip it. The qualifier is the name under Qualifying driver on the Notes tab.</p>
+            {r.lineup.enabled && (
+              <div className="form-grid">
+                <Labeled label="Fewest drivers" htmlFor="lu-min">
+                  <NumberField id="lu-min" className="input" value={r.lineup.minDrivers} min={0} onCommit={(v) => set((p) => void (p.rules.lineup.minDrivers = Math.round(v)))} />
+                </Labeled>
+                <Labeled label="Most drivers" htmlFor="lu-max">
+                  <NumberField id="lu-max" className="input" value={r.lineup.maxDrivers} min={0} onCommit={(v) => set((p) => void (p.rules.lineup.maxDrivers = Math.round(v)))} />
+                </Labeled>
+                <div className="labeled">
+                  <span className="readout-label">Start</span>
+                  <label className="check">
+                    <input type="checkbox" id="lu-qual" checked={r.lineup.qualifierStarts} onChange={(e) => set((p) => void (p.rules.lineup.qualifierStarts = e.target.checked))} />
+                    The qualifier starts the race
+                  </label>
+                </div>
               </div>
             )}
           </div>

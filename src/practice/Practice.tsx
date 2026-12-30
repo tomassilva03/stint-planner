@@ -45,10 +45,13 @@ export function Practice({ plan, update, live, readOnly }: Props) {
   const stops = plan.practice.stops;
   const pit = summarizeStops(stops, laps);
   // What the measured figures would make of the plan's pit times
+  // Fuel and tyres together: the plan wants the whole tyre change time, not the part beyond the refuel
+  const together = !!plan.pit.simultaneous;
+  const tyreMeasure = together ? pit.tireChangeSec : pit.tireSec;
   const measured = {
     laneLossSec: pit.laneLossSec != null && pit.laneLossSec > 0 ? pit.laneLossSec : undefined,
     fillRate: pit.fillRate ? Math.round(pit.fillRate * 100) / 100 : undefined,
-    tireSec: pit.tireSec ?? undefined,
+    tireSec: tyreMeasure ?? undefined,
   };
   const canApply = measured.laneLossSec != null || measured.fillRate != null || measured.tireSec != null;
   const after = setPitTimes(plan, measured).pit;
@@ -214,7 +217,11 @@ export function Practice({ plan, update, live, readOnly }: Props) {
         <section className="stats">
           <Stat label="Fill rate" value={pit.fillRate ? `${pit.fillRate.toFixed(2)} L/s` : '–'} sub={pit.fillRate ? `${Math.round(plan.fuel.tankL / pit.fillRate)} s for a ${plan.fuel.tankL} L tank` : 'stop for fuel on the driving PC'} />
           <Stat label="Pit lane loss" value={pit.laneLossSec != null ? `${pit.laneLossSec.toFixed(1)} s` : '–'} sub="driving through, without fuel or tyres" />
-          <Stat label="Tyres add" value={pit.tireSec != null ? `${pit.tireSec.toFixed(1)} s` : '–'} sub={pit.tireSec != null ? 'on top of refuelling' : 'needs a stop with tyres ticked'} />
+          <Stat
+            label={together ? 'Tyre change takes' : 'Tyres add'}
+            value={tyreMeasure != null ? `${tyreMeasure.toFixed(1)} s` : '–'}
+            sub={tyreMeasure == null ? 'needs a stop with tyres ticked' : together ? 'in the box, done while refuelling' : 'on top of refuelling'}
+          />
           <Stat
             label="Plan stop time"
             value={`${after.stopSec} s`}

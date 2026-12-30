@@ -79,7 +79,19 @@ Switch a plan to **League** at the top, then turn rules on under Race setup → 
   runs on and warns from the first stint beyond the limit.
 - **Driver time limits** (team): minimum and maximum total driving per driver, and a maximum time in
   the car in one go (back-to-back stints count together). Auto-assign respects the last one.
+  Tick **Time in the car** to count as VSCA does: from getting in to getting out, pit stops included
+  (a driver change goes to the incoming driver), and nothing after the race clock reaches zero.
+- **Driver line-up** (team): fewest and most drivers, and a warning when the first stint isn't
+  driven by the qualifier (named under Qualifying driver on the Notes tab).
+- **Use VSCA rules** fills these in for the race length (VSCA 2027 regulations 7.1.1 and 7.2.2),
+  and turns on *Fuel and tyres at the same time* under Pit stops (iRacing's IMSA branding: a tyre
+  change only costs the time it outlasts the refuel).
 - **Minimum pit stops**: warns when the plan has fewer stops than required.
+
+**Drive time** (Overview and Race engineer tabs) shows each driver's time in the car so far, by the
+flag, what is still needed for the minimum and what is left before the maximum, with a running
+timer for whoever is in the car and a list of every spell. With the helper running, driver changes
+and stop lengths come from iRacing; otherwise they are estimated from the plan (marked ~).
 
 ## Live data from iRacing (optional)
 

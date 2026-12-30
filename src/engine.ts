@@ -4,7 +4,7 @@
 //   final stint     = clipped at race end, laps = ceil(time left / lap time)
 //   next stint      = starts when this one actually ended (live) or was planned to end
 import type { Avail, Driver, Plan, Stint, StintType, TodPeriod } from './model';
-import { uid } from './model';
+import { tyreExtraSec, uid } from './model';
 
 export type AvailStatus = Avail | 'unknown';
 
@@ -77,6 +77,8 @@ export interface RaceCalc {
   fairShareLaps: number;
   fairShareStints: number;
   drivers: DriverSummary[];
+  /** Time in the car, one entry per spell (back-to-back stints are one spell) */
+  spells: Spell[];
   saveStop: SaveStop | null;
   valid: boolean;
   problems: string[];
@@ -89,6 +91,27 @@ export interface LeagueCalc {
   tyreSetLimit: number | null;
   minStops: number | null;
   stopsShort: boolean;
+  /** Line-up rules (drivers allowed, qualifier starts); null when off */
+  lineup: LineupCheck | null;
+}
+
+export interface LineupCheck {
+  /** Named drivers in the plan */
+  drivers: number;
+  /** Drivers with at least one stint */
+  driversUsed: number;
+  minDrivers: number;
+  maxDrivers: number;
+  tooFew: boolean;
+  tooMany: boolean;
+  qualifierStarts: boolean;
+  /** The driver named under Qualifying driver on the Notes tab, when exactly one matches */
+  qualifier?: Driver;
+  /** Who drives the first stint */
+  starter?: Driver;
+  qualifierMismatch: boolean;
+  /** The rule is on but the Notes tab doesn't name one of the drivers */
+  qualifierUnknown: boolean;
 }
 
 export interface SaveStop {
@@ -99,6 +122,66 @@ export interface SaveStop {
   savingPct: number;
   lapDelta: number;
   timeSavedSec: number;
+}
+
+/** One driver's time in the car, from getting in to getting out */
+export interface Spell {
+  driverId: string | null;
+  /** Stint numbers (1-based) driven in this spell */
+  stints: number[];
+  /** Got in: the green flag, or the driver change at the stop before */
+  from: number;
+  /** Got out: the driver change at the stop after, or the race clock reaching zero */
+  to: number;
+  ms: number;
+  /** from/to come from the helper's driver change, not an estimate */
+  fromLogged: boolean;
+  toLogged: boolean;
+}
+
+/**
+ * When the driver change at the stop after this stint happens: the helper's logged moment,
+ * otherwise once the car reaches its box (the pit entry plus half the pit lane loss).
+ */
+export function swapAfter(plan: Plan, s: StintCalc): { at: number; logged: boolean } {
+  if (s.stint.swapAt) {
+    const t = Date.parse(s.stint.swapAt);
+    if (!Number.isNaN(t)) return { at: t, logged: true };
+  }
+  const half = ((plan.pit.laneLossSec ?? 0) / 2) * 1000;
+  return { at: Math.min(s.end, s.drivenTo + half), logged: false };
+}
+
+/**
+ * Time in the car as VSCA counts it (7.2.1): from getting in to getting out, starting at
+ * the green flag and stopping when the race clock reaches zero. A driver who stays in for
+ * the next stint keeps the clock running through the stop.
+ */
+export function inCarSpells(plan: Plan, active: StintCalc[], raceEnd: number): Spell[] {
+  const same = (a: StintCalc, b: StintCalc) => (plan.mode === 'solo' ? true : !!a.stint.driverId && a.stint.driverId === b.stint.driverId);
+  const out: Spell[] = [];
+  let i = 0;
+  while (i < active.length) {
+    let j = i;
+    while (j + 1 < active.length && same(active[j], active[j + 1])) j++;
+    const first = active[i];
+    const last = active[j];
+    const inAt = i > 0 ? swapAfter(plan, active[i - 1]) : { at: first.start, logged: false };
+    const outAt = last.isFinal || j === active.length - 1 ? { at: last.isFinal ? last.drivenTo : last.end, logged: false } : swapAfter(plan, last);
+    const from = Math.min(inAt.at, raceEnd);
+    const to = Math.min(outAt.at, raceEnd);
+    out.push({
+      driverId: plan.mode === 'solo' ? plan.drivers[0]?.id ?? null : first.stint.driverId,
+      stints: active.slice(i, j + 1).map((s) => s.index),
+      from,
+      to,
+      ms: Math.max(0, to - from),
+      fromLogged: inAt.logged,
+      toLogged: outAt.logged,
+    });
+    i = j + 1;
+  }
+  return out;
 }
 
 const MIN = 60_000;
@@ -188,6 +271,7 @@ export function compute(plan: Plan): RaceCalc {
   const tyres = league && plan.rules.tyreSets.enabled ? plan.rules.tyreSets : null;
   const seat = league && plan.rules.driverTime.enabled ? plan.rules.driverTime : null;
   const scLapTime = base * sc.lapTimeFactor;
+  const tyreExtra = tyreExtraSec(plan);
 
   const stints: StintCalc[] = [];
   let cursor = raceStart;
@@ -213,7 +297,7 @@ export function compute(plan: Plan): RaceCalc {
     const isSurplus = finished;
     let laps = greenLaps + scLaps;
     let pitIn = start + lostMs + (greenLaps * lapTime + scLaps * scLapTime) * 1000;
-    let pitSec = (s.pitUnderSc ? sc.pitSec : plan.pit.stopSec) + (s.tires ? plan.pit.tireSec : 0);
+    let pitSec = (s.pitUnderSc ? sc.pitSec : plan.pit.stopSec) + (s.tires ? tyreExtra : 0);
     let isFinal = false;
     if (!isSurplus && valid && pitIn >= raceEnd) {
       isFinal = true;
@@ -237,7 +321,7 @@ export function compute(plan: Plan): RaceCalc {
     const effLaps = s.actualLaps ?? laps;
     const effGreen = Math.max(0, effLaps - scLaps);
     // Logged stints: the driver was on track until the actual end minus the stop
-    const drivenTo = Number.isNaN(actual) ? pitIn : Math.max(start, actual - pitSec * 1000);
+    const drivenTo = Number.isNaN(actual) ? pitIn : Math.max(start, actual - (s.actualStopSec ?? pitSec) * 1000);
     const seatRunMs = (consecutive > 1 && prev ? prev.seatRunMs + (prev.end - prev.drivenTo) : 0) + (drivenTo - start);
     stints.push({
       index: i + 1,
@@ -298,10 +382,15 @@ export function compute(plan: Plan): RaceCalc {
   const named = plan.mode === 'solo' ? plan.drivers.slice(0, 1) : plan.drivers.filter((d) => d.name.trim());
   const fairShareLaps = named.length ? Math.ceil(totalLaps / named.length / 4) : 0;
   const fairShareStints = lps.standard ? Math.ceil(fairShareLaps / lps.standard) : 0;
+  const spells = inCarSpells(plan, active, raceEnd);
+  const inCar = !!seat?.inCarTime;
+  const driveMsOf = (st: StintCalc) => (inCar ? 0 : st.drivenTo - st.start);
   const summaries: DriverSummary[] = named.map((driver) => {
     const mine = active.filter((s) => (plan.mode === 'solo' ? true : s.stint.driverId === driver.id));
     const laps = mine.reduce((n, s) => n + s.laps, 0);
-    const driveMs = mine.reduce((n, s) => n + (s.drivenTo - s.start), 0);
+    const driveMs = inCar
+      ? spells.filter((sp) => sp.driverId === driver.id || plan.mode === 'solo').reduce((n, sp) => n + sp.ms, 0)
+      : mine.reduce((n, s) => n + driveMsOf(s), 0);
     const timeIssue =
       seat && seat.minMinutes > 0 && driveMs < seat.minMinutes * MIN
         ? 'under'
@@ -318,6 +407,30 @@ export function compute(plan: Plan): RaceCalc {
       timeIssue,
     };
   });
+
+  const lineupRule = league && plan.mode === 'team' && plan.rules.lineup.enabled ? plan.rules.lineup : null;
+  let lineup: LineupCheck | null = null;
+  if (lineupRule) {
+    const n = named.length;
+    const used = new Set(active.map((s) => s.stint.driverId).filter(Boolean)).size;
+    const q = plan.notes.qualifyingDriver.trim().toLowerCase();
+    const matches = q ? named.filter((d) => q.includes(d.name.trim().toLowerCase()) || q.includes(d.name.trim().toLowerCase().split(/\s+/)[0])) : [];
+    const qualifier = matches.length === 1 ? matches[0] : null;
+    const starter = active[0]?.driver;
+    lineup = {
+      drivers: n,
+      driversUsed: used,
+      tooFew: lineupRule.minDrivers > 0 && used < lineupRule.minDrivers,
+      tooMany: lineupRule.maxDrivers > 0 && (n > lineupRule.maxDrivers || used > lineupRule.maxDrivers),
+      minDrivers: lineupRule.minDrivers,
+      maxDrivers: lineupRule.maxDrivers,
+      qualifierStarts: lineupRule.qualifierStarts,
+      qualifier: qualifier ?? undefined,
+      starter,
+      qualifierMismatch: lineupRule.qualifierStarts && !!qualifier && !!starter && qualifier.id !== starter.id,
+      qualifierUnknown: lineupRule.qualifierStarts && !qualifier,
+    };
+  }
 
   let saveStop: SaveStop | null = null;
   if (valid && active.length > 1 && lps.standard > 0) {
@@ -355,6 +468,7 @@ export function compute(plan: Plan): RaceCalc {
     fairShareLaps,
     fairShareStints,
     drivers: summaries,
+    spells,
     saveStop,
     valid,
     problems,
@@ -365,6 +479,7 @@ export function compute(plan: Plan): RaceCalc {
           tyreSetLimit: tyreLimit,
           minStops: plan.rules.minPitStops.enabled ? plan.rules.minPitStops.count : null,
           stopsShort: plan.rules.minPitStops.enabled && Math.max(0, active.length - 1) < plan.rules.minPitStops.count,
+          lineup,
         }
       : null,
   };
