@@ -3,16 +3,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   cloud,
   deleteCloudPlan,
+  fetchPlan,
   fetchPlans,
   isUuid,
   pickCopy,
   removeMember,
+  SaveConflict,
   savePlan,
   signOut as cloudSignOut,
   watchPlans,
   type CloudMeta,
 } from './cloud';
 import { normalize } from './engine';
+import { merge3 } from './merge';
 import { migrate, type Plan } from './model';
 import { samplePlan } from './sample';
 import { nurburgringPlan } from './samples/nurburgring';
@@ -76,6 +79,12 @@ export function usePlans() {
   metaRef.current = meta;
   dirtyRef.current = dirty;
   sessionRef.current = session;
+  /**
+   * The cloud copy each plan was last in step with, to merge from when another PC saves too.
+   * Plans loaded from this browser that have no unsaved edits start in step with themselves.
+   */
+  const baseRef = useRef<Record<string, Plan>>({});
+  for (const p of plans) if (meta[p.id] && !baseRef.current[p.id] && !dirty.includes(p.id)) baseRef.current[p.id] = p;
 
   useEffect(() => {
     write(KEY, plans);
@@ -107,10 +116,32 @@ export function usePlans() {
         continue;
       }
       try {
-        const row = await savePlan(p, false);
+        let toSave = p;
+        let row = null;
+        for (let attempt = 0; !row; attempt++) {
+          try {
+            row = await savePlan(toSave, false, metaRef.current[id]?.updatedAt);
+          } catch (e) {
+            if (!(e instanceof SaveConflict) || attempt >= 3) throw e;
+            // Another PC saved first: merge its changes into ours and try again
+            const theirs = await fetchPlan(id);
+            if (!theirs) throw e;
+            const remote = normalize(migrate({ ...theirs.data, id }));
+            const mine = plansRef.current.find((x) => x.id === id) ?? toSave;
+            const merged = normalize(merge3(baseRef.current[id] ?? remote, mine, remote));
+            baseRef.current[id] = remote;
+            metaRef.current = { ...metaRef.current, [id]: { ...metaRef.current[id], updatedAt: theirs.updated_at } };
+            setMeta((all) => ({ ...all, [id]: { ...all[id], updatedAt: theirs.updated_at } }));
+            setPlans((all) => all.map((x) => (x.id === id ? merged : x)));
+            plansRef.current = plansRef.current.map((x) => (x.id === id ? merged : x));
+            toSave = merged;
+          }
+        }
+        baseRef.current[id] = toSave;
+        metaRef.current = { ...metaRef.current, [id]: { ...metaRef.current[id], updatedAt: row.updated_at } };
         setMeta((all) => ({ ...all, [id]: { ...all[id], updatedAt: row.updated_at } }));
         // Only clear if nothing changed while the save was in flight
-        if (plansRef.current.find((x) => x.id === id) === p) setDirty((d) => d.filter((x) => x !== id));
+        if (plansRef.current.find((x) => x.id === id) === toSave) setDirty((d) => d.filter((x) => x !== id));
       } catch (e: any) {
         const offline = typeof navigator !== 'undefined' && !navigator.onLine;
         setSync({ state: offline ? 'offline' : 'error', message: e?.message });
@@ -142,16 +173,28 @@ export function usePlans() {
     try {
       const { rows, roles } = await fetchPlans(s);
       const seen = new Set(rows.map((r) => r.id));
-      setPlans((all) => {
-        let next = [...all];
-        for (const row of rows) {
-          const local = next.find((p) => p.id === row.id);
-          const winner = pickCopy(local, metaRef.current[row.id]?.updatedAt, dirtyRef.current.includes(row.id), row);
-          if (winner === 'remote') {
-            const fresh = normalize(migrate({ ...row.data, id: row.id }));
-            next = local ? next.map((p) => (p.id === row.id ? fresh : p)) : [...next, fresh];
-          }
+      // Work out each plan's new copy first (outside the state update, which React may run twice)
+      const mergedAt: Record<string, string> = {};
+      const replace = new Map<string, Plan>();
+      for (const row of rows) {
+        const local = plansRef.current.find((p) => p.id === row.id);
+        const isDirty = dirtyRef.current.includes(row.id);
+        const syncedAt = metaRef.current[row.id]?.updatedAt;
+        if (local && isDirty && syncedAt && Date.parse(row.updated_at) > Date.parse(syncedAt)) {
+          // Both this PC and another changed it: keep both sides' changes, and upload the result
+          const remote = normalize(migrate({ ...row.data, id: row.id }));
+          replace.set(row.id, normalize(merge3(baseRef.current[row.id] ?? remote, local, remote)));
+          baseRef.current[row.id] = remote;
+          mergedAt[row.id] = row.updated_at;
+        } else if (pickCopy(local, syncedAt, isDirty, row) === 'remote') {
+          const fresh = normalize(migrate({ ...row.data, id: row.id }));
+          baseRef.current[row.id] = fresh;
+          replace.set(row.id, fresh);
         }
+      }
+      setPlans((all) => {
+        let next = all.map((p) => replace.get(p.id) ?? p);
+        for (const [id, p] of replace) if (!all.some((x) => x.id === id)) next.push(p);
         // Drop cached cloud plans that were deleted or unshared
         next = next.filter((p) => !metaRef.current[p.id] || seen.has(p.id) || dirtyRef.current.includes(p.id));
         return next.length ? next : [normalize(samplePlan())];
@@ -160,7 +203,11 @@ export function usePlans() {
         const next: Record<string, CloudMeta> = {};
         for (const row of rows) {
           const prev = all[row.id];
-          next[row.id] = { role: roles[row.id], ownerEmail: row.owner_email, updatedAt: dirtyRef.current.includes(row.id) && prev ? prev.updatedAt : row.updated_at };
+          next[row.id] = {
+            role: roles[row.id],
+            ownerEmail: row.owner_email,
+            updatedAt: mergedAt[row.id] ?? (dirtyRef.current.includes(row.id) && prev ? prev.updatedAt : row.updated_at),
+          };
         }
         return next;
       });
@@ -193,9 +240,22 @@ export function usePlans() {
       if (!row) return;
       const m = metaRef.current[row.id];
       if (!m) return void refresh(); // newly shared with me
-      if (dirtyRef.current.includes(row.id)) return; // my unsynced edits win; they upload next
       if (Date.parse(row.updated_at) <= Date.parse(m.updatedAt)) return; // my own save echoing back
+      if (dirtyRef.current.includes(row.id)) {
+        // Another PC saved while this one has unsaved edits: keep both sides' changes; ours upload next
+        const local = plansRef.current.find((p) => p.id === row.id);
+        if (!local) return;
+        const remote = normalize(migrate({ ...row.data, id: row.id }));
+        const merged = normalize(merge3(baseRef.current[row.id] ?? remote, local, remote));
+        baseRef.current[row.id] = remote;
+        metaRef.current = { ...metaRef.current, [row.id]: { ...m, updatedAt: row.updated_at } };
+        setMeta((all) => ({ ...all, [row.id]: { ...all[row.id], updatedAt: row.updated_at } }));
+        setPlans((all) => all.map((p) => (p.id === row.id ? merged : p)));
+        scheduleFlush();
+        return;
+      }
       const fresh = normalize(migrate({ ...row.data, id: row.id }));
+      baseRef.current[row.id] = fresh;
       setPlans((all) => all.map((p) => (p.id === row.id ? fresh : p)));
       setMeta((all) => ({ ...all, [row.id]: { ...all[row.id], updatedAt: row.updated_at } }));
     });
@@ -203,7 +263,7 @@ export function usePlans() {
       window.removeEventListener('focus', onFocus);
       stop();
     };
-  }, [session, refresh]);
+  }, [session, refresh, scheduleFlush]);
 
   // ----- Editing
   const update = useCallback(
@@ -261,6 +321,7 @@ export function usePlans() {
       const row = await savePlan(moved, true);
       setPlans((all) => all.map((x) => (x.id === id ? moved : x)));
       setCurrentId(cloudId);
+      baseRef.current[cloudId] = moved;
       setMeta((all) => ({ ...all, [cloudId]: { role: 'owner', ownerEmail: row.owner_email, updatedAt: row.updated_at } }));
       setSync({ state: 'synced' });
     } catch (e: any) {
