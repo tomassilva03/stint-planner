@@ -13,6 +13,7 @@ import { Drivers } from './views/Drivers';
 import { Notes } from './views/Notes';
 import { Overview } from './views/Overview';
 import { Setup } from './views/Setup';
+import { RaceView } from './views/RaceView';
 import { Stints } from './views/Stints';
 import { useLive } from './live/useLive';
 import { Engineer } from './engineer/Engineer';
@@ -30,6 +31,7 @@ const TABS = [
   { id: 'availability', label: 'Availability', team: true },
   { id: 'practice', label: 'Practice' },
   { id: 'stints', label: 'Stints' },
+  { id: 'race', label: 'Race view' },
   { id: 'notes', label: 'Notes' },
   { id: 'engineer', label: 'Race engineer' },
 ];
@@ -328,6 +330,8 @@ export default function App() {
               return <Availability {...props} />;
             case 'stints':
               return <Stints {...props} live={live} readOnly={cloud.readOnly} />;
+            case 'race':
+              return <RaceView {...props} live={live} />;
             case 'practice':
               return <Practice plan={plan} update={update} live={live} readOnly={cloud.readOnly} />;
             case 'notes':
