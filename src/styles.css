@@ -453,3 +453,5 @@ main.readonly input, main.readonly .select, main.readonly textarea, main.readonl
 .versions li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .versions li .btn.small { margin-top: 0; }
 .versions-foot { display: flex; justify-content: flex-end; }
+
+.tod-basis { margin: 4px 0 10px; display: inline-flex; }

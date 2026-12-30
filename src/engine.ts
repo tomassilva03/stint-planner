@@ -192,11 +192,22 @@ export const hmToMin = (hm: string) => {
   return ((h || 0) * 60 + (m || 0)) % 1440;
 };
 
-export function todAt(periods: TodPeriod[], simMin: number): TodPeriod | undefined {
+/** "h:mm" into the race, in minutes; hours may go past 24 ("25:30") */
+export const raceHmToMin = (hm: string) => {
+  const [h, m] = hm.split(':').map(Number);
+  return Math.max(0, (h || 0) * 60 + (m || 0));
+};
+
+/**
+ * The time-of-day period at `min`: in-sim minutes of the day (wrapping round midnight), or with
+ * basis "race", minutes since the green flag (before the first period, the first one applies).
+ */
+export function todAt(periods: TodPeriod[], min: number, basis: Plan['todBasis'] = 'sim'): TodPeriod | undefined {
   if (!periods.length) return undefined;
-  const sorted = [...periods].sort((a, b) => hmToMin(a.start) - hmToMin(b.start));
-  let hit = sorted[sorted.length - 1]; // wraps from the previous day
-  for (const p of sorted) if (hmToMin(p.start) <= simMin) hit = p;
+  const key = basis === 'race' ? raceHmToMin : hmToMin;
+  const sorted = [...periods].sort((a, b) => key(a.start) - key(b.start));
+  let hit = basis === 'race' ? sorted[0] : sorted[sorted.length - 1]; // sim time wraps from the previous day
+  for (const p of sorted) if (key(p.start) <= min) hit = p;
   return hit;
 }
 
@@ -287,7 +298,7 @@ export function compute(plan: Plan): RaceCalc {
     const driver = plan.mode === 'solo' ? plan.drivers[0] : s.driverId ? drivers.get(s.driverId) : undefined;
     const start = cursor;
     const simStartMin = simMinAt(plan, start);
-    const tod = todAt(plan.todPeriods, simStartMin);
+    const tod = plan.todBasis === 'race' ? todAt(plan.todPeriods, (start - raceStart) / MIN, 'race') : todAt(plan.todPeriods, simStartMin);
     const todFactor = tod?.factor ?? 1;
     const driverFactor = plan.mode === 'team' && driver && driver.lapTime > 0 && base > 0 ? driver.lapTime / base : 1;
     const lapTime = valid ? base * typeLap(s.type) * todFactor * driverFactor + (s.paceModSec || 0) : 0;
