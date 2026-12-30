@@ -192,7 +192,9 @@ no commits for 60 days; run it once by hand from the Actions tab to turn it back
 
 - Plans you made before signing in stay on that device until you press **Save to my account**.
 - If you lose connection mid-race, keep editing. Changes save automatically when you're back online.
-- If two people edit the same plan at the same moment, the last save wins for the whole plan.
+- If two people edit the same plan at the same moment (say the driver's helper logs a stop while the pit
+  wall changes the next driver), both changes are kept. Only when both change the very same value does
+  the later save win.
 - iRacing sign-in needs iRacing to approve this app for their login. It will be added once that's done.
 
 ## Checks and deploys
