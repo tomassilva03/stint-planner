@@ -4,7 +4,7 @@ import { DEMO_OUR_IDX, DemoField } from '../live/demoField';
 import { Detector } from '../live/detector';
 import { FieldTracker, type FieldSnapshot } from '../live/field';
 import type { LiveEvent } from '../live/protocol';
-import { chooseFeed, pickFeed, STALE_MS, summarise, type EngineerFeed } from './feed';
+import { chooseFeed, pickFeed, shouldSend, STALE_MS, summarise, type EngineerFeed } from './feed';
 import { classes, gapText, neighbours, relatives } from './view';
 
 /** The demo race up to `until` seconds, as the helper would see it */
@@ -67,6 +67,16 @@ describe('choosing a feed', () => {
     state: fuel == null ? null : ({ fuelLevel: fuel } as EngineerFeed['state']),
     field: null,
     team: { stops: 0, lastStopLap: null, lastStopSec: null, laps: [] },
+  });
+
+  it('has only one PC share the race: the driver, else one pit-wall PC', () => {
+    const now = 1_000_000;
+    expect(shouldSend(feed('m', now, 30), [feed('a', now - 500, 20)], now)).toBe(true);
+    expect(shouldSend(feed('m', now, null), [feed('z', now - 500, 20)], now)).toBe(false);
+    expect(shouldSend(feed('m', now, null), [feed('a', now - 500, null)], now)).toBe(false);
+    expect(shouldSend(feed('m', now, null), [feed('z', now - 500, null)], now)).toBe(true);
+    expect(shouldSend(feed('m', now, null), [feed('a', now - STALE_MS - 1, 20)], now)).toBe(true);
+    expect(shouldSend(feed('m', now, null), [], now)).toBe(true);
   });
 
   it('prefers the driving PC, which knows the fuel, and drops quiet ones', () => {

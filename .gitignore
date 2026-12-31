@@ -6,3 +6,6 @@ dist-single
 # Updater signing keys: never commit
 *.key
 *.key.pub
+
+# Firebase emulator logs
+*-debug.log

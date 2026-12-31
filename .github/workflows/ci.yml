@@ -29,26 +29,22 @@ jobs:
       - name: Build single-file version
         run: npm run build:single
 
+  # Kept under its old name, which the main branch ruleset requires. It now checks the
+  # Firebase access rules (firestore.rules, database.rules.json) in the Firebase emulators.
   schema:
     name: Database schema applies
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: postgres
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      PGHOST: localhost
-      PGUSER: postgres
-      PGPASSWORD: postgres
     steps:
       - uses: actions/checkout@v4
-      - name: Add Supabase auth stand-ins
-        run: psql -v ON_ERROR_STOP=1 -f .github/ci/supabase-auth-stub.sql
-      - name: Apply schema
-        run: psql -v ON_ERROR_STOP=1 -f supabase/schema.sql
-      - name: Apply schema again (must be safe to re-run)
-        run: psql -v ON_ERROR_STOP=1 -f supabase/schema.sql
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - run: npm ci
+      - run: npm i -g firebase-tools@16
+      - name: Access rules tests
+        run: npm run test:rules

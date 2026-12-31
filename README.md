@@ -135,10 +135,10 @@ fuel and pit stops. The helper reads the whole field from iRacing and draws the 
 from the first clean lap the driving PC completes (saved per track, so it is there next time).
 
 Teammates who aren't driving see the same thing remotely: the page on the PC running the helper
-shares a small feed once a second on a private Supabase Realtime channel for the plan, and
-anyone the plan is shared with can watch it (signed in, on a plan saved to an account).
-Nothing is stored. Fuel is only known on the PC that is driving. The channel's access rules are
-at the end of `supabase/schema.sql`.
+writes a small feed every two seconds to the plan's place in the Firebase Realtime Database, and
+anyone the plan is shared with can watch it (signed in, on a plan saved to an account). Only one PC
+shares at a time (the driver's, which is the only one that knows the fuel), and a closed page takes
+its feed with it. The access rules are in `database.rules.json`.
 
 ## Accounts and sharing (optional)
 
@@ -146,47 +146,42 @@ Without this the app works exactly as before and keeps plans in your browser. Wi
 (Google or an email link), your plans follow you to every device, and you can share a plan with
 teammates as editor or viewer. Changes show up for everyone within a second or two.
 
-### 1. Create the database (free)
+It runs on Firebase's free Spark plan, with no billing account. On that plan Firebase refuses work
+past its limits instead of charging, so nothing can cost money.
 
-1. Make an account at https://supabase.com and create a new project. Any region near you is fine.
-2. In the project, open **SQL Editor → New query**, paste the whole of `supabase/schema.sql` and press **Run**.
-3. Open **Project Settings → API** and copy the **Project URL** and the **anon public** key.
-4. In this folder, copy `.env.example` to `.env.local` and paste the two values in.
-5. Open **Authentication → URL Configuration** and set **Site URL** to `http://localhost:5173`.
-   Add the same address under **Redirect URLs** (and later the address where you host the app).
-6. Restart `npm run dev`. The **Sign in** button now works with email links.
+### 1. Create the Firebase project (free)
 
-### 2. Turn on Google sign-in
+1. At https://console.firebase.google.com create a project (Google Analytics not needed). Don't add billing.
+2. **Authentication → Sign-in method**: enable **Google**, and **Email/Password** with
+   **Email link (passwordless sign-in)**. Under **Settings → Authorized domains** add the address
+   where the app is hosted (`localhost` is there already).
+3. **Firestore Database → Create database**: Standard edition, production mode. Then open **Rules**,
+   paste the whole of `firestore.rules` and press **Publish**.
+4. **Realtime Database → Create database**: locked mode. Then open **Rules**, paste the whole of
+   `database.rules.json` and press **Publish**.
+5. **Project settings → Your apps → Web app** (no Hosting needed). Copy `apiKey`, `authDomain`,
+   `projectId`, `appId` and `databaseURL` into `.env.local` (see `.env.example`), then restart `npm run dev`.
 
-1. In https://console.cloud.google.com create a project, then **APIs & Services → Credentials →
-   Create credentials → OAuth client ID → Web application**.
-2. Under **Authorized redirect URIs** add `https://<your-project>.supabase.co/auth/v1/callback`
-   (Supabase shows the exact address on its Google provider page).
-3. Copy the client ID and secret into Supabase under **Authentication → Providers → Google** and enable it.
+These values are not secrets: they end up in the website anyway. What protects the plans is the rules.
 
-### 3. Let teammates in
+### 2. Let teammates in
 
-Teammates can't reach `localhost` on your PC, so put the app online. Free options: Vercel or
-Netlify. Point them at this folder, use `npm run build` as the build command and `dist` as the output
-folder, and add the same two `VITE_SUPABASE_...` values as environment variables. Then add the new
-address to Supabase's Redirect URLs.
+Teammates can't reach `localhost` on your PC, so put the app online (this repo deploys to Vercel).
+Add the five `VITE_FIREBASE_...` values as environment variables there, and the site's address to
+Firebase's Authorized domains.
 
 To share a plan: open it, press **Save to my account**, then **Share** and add your teammate's email.
 They sign in with that email and the plan appears in their list. Viewers can see everything but not
-change it.
+change it. Google sign-in works for any Google account; there is no test-user list.
 
-While Google sign-in is in Testing mode, Google only lets in the accounts listed under **Test users**
-(Google Cloud console → Google Auth Platform → Audience), so add every teammate there. Supabase's
-built-in email only sends to members of your Supabase organisation, so email sign-in doesn't work
-for other teammates unless you set up your own SMTP.
+Free plan limits that matter: 20,000 plan saves and 50,000 plan reads a day (a race uses a few hundred),
+10 GB of live race feed a month (a 24-hour race watched by two teammates is around 2 to 3 GB), 100 people
+watching at once, and only **5 sign-in emails a day** for the whole project, so use Google sign-in.
 
-### 4. Keep Supabase awake
+### Plans from the old Supabase account
 
-A free Supabase project pauses after about a week without use. The **Keep Supabase awake** workflow
-(`.github/workflows/supabase-keepalive.yml`) reads the database every three days so it stays on. Add
-two repository secrets under **Settings → Secrets and variables → Actions**: `SUPABASE_URL` and
-`SUPABASE_ANON_KEY`, the same values as on Vercel. GitHub stops scheduled workflows in a repository with
-no commits for 60 days; run it once by hand from the Actions tab to turn it back on.
+The app used Supabase until January 2027. Plans that were in a browser then are still there, shown as
+**Only on this device**: open each one and press **Save to my account** to move it to the new account.
 
 ### Notes
 
@@ -202,16 +197,16 @@ no commits for 60 days; run it once by hand from the Actions tab to turn it back
 Every pull request and every push to `main` runs the checks in `.github/workflows/ci.yml` on GitHub:
 
 - **Typecheck, test and build**: `tsc`, the Vitest tests, the normal build and the one-file build.
-- **Database schema applies**: runs `supabase/schema.sql` twice on a fresh Postgres 16, so a broken or
-  non-rerunnable schema change shows up before it reaches Supabase.
+- **Database schema applies** (old name, kept because the `main` ruleset requires it): tests the
+  Firebase access rules (`firestore.rules`, `database.rules.json`) in the Firebase emulators. Run it
+  locally with `npm run test:rules` (needs Java 25 and `npm i -g firebase-tools`).
 
 Run the same thing locally before pushing with `npm test && npm run build`.
 
 Vercel does the deploying: each pull request gets its own preview link (Vercel posts it on the PR),
-and merging to `main` updates https://stint-planner-three.vercel.app/. For sign-in to work on preview
-links, the two `VITE_SUPABASE_...` variables must be enabled for **Preview** in Vercel, and Supabase's
-Redirect URLs need `https://stint-planner-*-tomassilva03s-projects.vercel.app/**` (don't use a bare
-`*.vercel.app`, which would let any Vercel site receive sign-ins).
+and merging to `main` updates https://stint-planner-three.vercel.app/. For sign-in to work on a preview
+link, the five `VITE_FIREBASE_...` variables must be enabled for **Preview** in Vercel, and that preview's
+exact address added to Firebase's Authorized domains (Firebase doesn't take wildcards).
 
 To stop anything reaching `main` with red checks, in GitHub go to **Settings → Branches → Add branch
 ruleset** (or classic rule) for `main`, require a pull request, and require the status checks
