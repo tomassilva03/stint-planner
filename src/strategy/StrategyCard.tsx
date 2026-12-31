@@ -38,7 +38,7 @@ export function StrategyCard({ plan, calc, race }: { plan: Plan; calc: RaceCalc;
         <h3>{HEADS[r.severity]}</h3>
         <span className="muted">confidence {Math.round(r.confidence * 100)}%</span>
       </div>
-      <p className="strategy-call">{best.label}</p>
+      <p className="strategy-call">{race.fcy === 'waiting' || race.fcy === 'closed' ? 'Pits closed (FCY): stay out' : best.label}</p>
       <p className="strategy-facts">{facts.join(' · ')}</p>
       {r.reasons.length > 0 && (
         <ul className="strategy-why">

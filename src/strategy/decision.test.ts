@@ -18,7 +18,7 @@ function evenPlan(minutes: number, fuel: Partial<Plan['fuel']> = {}): Plan {
   return {
     ...base,
     event: { ...base.event, sessionStart: new Date(T0).toISOString(), greenFlagOffsetMin: 0, durationMin: minutes },
-    fuel: { ...base.fuel, tankL: 18, perLapL: 3, ...fuel },
+    fuel: { ...base.fuel, reserveLaps: 0, tankL: 18, perLapL: 3, ...fuel },
     pit: { stopSec: 100, tireSec: 0, tiresByDefault: false },
     todPeriods: [],
     drivers: [a],

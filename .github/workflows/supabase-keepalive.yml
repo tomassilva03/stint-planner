@@ -1,0 +1,37 @@
+name: Keep Supabase awake
+
+# Supabase pauses a free project after about a week without use, and then sign-in,
+# shared plans and remote race viewing stop working. This reads the database every
+# three days so that never happens between races.
+# Needs two repository secrets: SUPABASE_URL and SUPABASE_ANON_KEY (the same values
+# as VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY on Vercel).
+
+on:
+  schedule:
+    - cron: '17 6 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping:
+    name: Read the database
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::warning::Add the SUPABASE_URL and SUPABASE_ANON_KEY repository secrets to keep Supabase awake."
+            exit 0
+          fi
+          url="${SUPABASE_URL%/}"
+          url="${url%/rest/v1}"
+          # Row level security returns no rows to the anonymous key, but the query still reaches the database
+          status=$(curl -sS -o /dev/null -w '%{http_code}' "$url/rest/v1/plans?select=id&limit=1" \
+            -H "apikey: $SUPABASE_ANON_KEY" -H "Authorization: Bearer $SUPABASE_ANON_KEY")
+          echo "Supabase answered $status"
+          if [ "$status" != "200" ]; then
+            echo "::error::Supabase answered $status. If the project is paused, restore it in the Supabase dashboard."
+            exit 1
+          fi

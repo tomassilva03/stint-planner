@@ -44,6 +44,10 @@ export interface Stint {
   actualLaps?: number;
   /** Live: id of the iRacing pit exit that filled actualEnd, so it is never applied twice */
   liveId?: string;
+  /** Live: pit road entry to exit at the stop that ended this stint, seconds, from the helper */
+  actualStopSec?: number;
+  /** Live: when the next driver took over at the stop after this stint (UTC ISO), from the helper */
+  swapAt?: string;
   /** Live: the car's total race laps when this stint ended */
   lapsAtEnd?: number;
   note?: string;
@@ -70,8 +74,47 @@ export interface LeagueRules {
     pitSec: number;
   };
   tyreSets: { enabled: boolean; setsAvailable: number; includesStartSet: boolean };
-  driverTime: { enabled: boolean; minMinutes: number; maxMinutes: number; maxStintMinutes: number };
+  driverTime: {
+    enabled: boolean;
+    minMinutes: number;
+    maxMinutes: number;
+    maxStintMinutes: number;
+    /**
+     * Count time in the car, as VSCA does: pit stops included (a driver change goes to
+     * the incoming driver) and nothing after the race clock reaches zero. Off: laps only.
+     */
+    inCarTime?: boolean;
+  };
+  /** Line-up rules: how many drivers, and the qualifier starts the race */
+  lineup: { enabled: boolean; minDrivers: number; maxDrivers: number; qualifierStarts: boolean };
   minPitStops: { enabled: boolean; count: number };
+  /**
+   * The league's own incident count (VSCA 9.3): a drive-through at `first` points and every
+   * `every` points after; one point comes off per `removeEveryMin` minutes without a new one.
+   */
+  incidents: { enabled: boolean; first: number; every: number; removeEveryMin: number };
+}
+
+/** A full course yellow called by the league's race control (not iRacing's caution) */
+export interface FcyPeriod {
+  id: string;
+  /** When race control called it (UTC ISO) */
+  start: string;
+  /** Short FCY: the pits stay closed throughout */
+  short?: boolean;
+  /** When race control opened the pits */
+  pitsOpenAt?: string;
+  /** When the pit window closed; closed for the rest of this FCY */
+  pitsClosedAt?: string;
+  /** Back to green */
+  end?: string;
+}
+
+/** What the league's race control does during the race, marked by hand on the Race engineer tab */
+export interface RaceControl {
+  fcy: FcyPeriod[];
+  /** The incident total from race control's latest message, to count on from */
+  incidentBase?: { total: number; at: string };
 }
 
 export interface ChecklistItem {
@@ -144,6 +187,11 @@ export interface Plan {
     simStart: string;
     track: string;
     car: string;
+    /**
+     * Live: when the race clock reaches zero (UTC ISO), from iRacing's time remaining. Moves the
+     * race window to the real one when the start runs late. Cleared when the times are edited.
+     */
+    liveEndAt?: string;
   };
   fuel: {
     tankL: number;
@@ -151,6 +199,8 @@ export interface Plan {
     /** Fuel-saving stints: lap time and fuel use multipliers */
     saveLapFactor: number;
     saveFuelFactor: number;
+    /** Laps of fuel kept in the tank at every stop as a safety margin (0 = run to the last full lap) */
+    reserveLaps?: number;
   };
   pit: {
     /** Pit lane loss plus refuel, seconds. Worked out from the two fields below when both are set. */
@@ -161,10 +211,21 @@ export interface Plan {
     laneLossSec?: number;
     /** Refuelling speed, litres per second (0 = not set) */
     fillRate?: number;
+    /**
+     * Fuel and tyres are done at the same time (iRacing IMSA branding). tireSec is then
+     * how long the tyre change takes, and only the part longer than the refuel costs time.
+     */
+    simultaneous?: boolean;
   };
   /** Used in solo mode, and in team mode when no driver lap times are set */
   baseLapTime: number;
   todPeriods: TodPeriod[];
+  /**
+   * What a period's start means: the in-sim time of day ("sim", the default) or the time
+   * since the green flag ("race", "4:00" = four hours in). Race time suits a race whose sim
+   * clock runs faster than real time, and plans copied from a sheet that counts race hours.
+   */
+  todBasis?: 'sim' | 'race';
   drivers: Driver[];
   /** driverId -> slot start (UTC ISO) -> status */
   availability: Record<string, Record<string, Avail>>;
@@ -183,6 +244,10 @@ export interface Plan {
   };
   checklist: ChecklistItem[];
   practice: Practice;
+  raceControl: RaceControl;
+
+  /** Live: helper stops marked "not a stint end" (a penalty or a repair), never filled in again */
+  ignoredLiveIds?: string[];
 }
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
@@ -192,8 +257,10 @@ export const DRIVER_COLORS = ['#3b6fd8', '#d9480f', '#2b8a3e', '#ae3ec9', '#e8a3
 export const defaultRules = (): LeagueRules => ({
   safetyCar: { enabled: false, expectedCount: 3, avgLaps: 4, lapTimeFactor: 1.6, fuelFactor: 0.45, pitSec: 30 },
   tyreSets: { enabled: false, setsAvailable: 8, includesStartSet: true },
-  driverTime: { enabled: false, minMinutes: 0, maxMinutes: 0, maxStintMinutes: 0 },
+  driverTime: { enabled: false, minMinutes: 0, maxMinutes: 0, maxStintMinutes: 0, inCarTime: false },
+  lineup: { enabled: false, minDrivers: 0, maxDrivers: 0, qualifierStarts: false },
   minPitStops: { enabled: false, count: 0 },
+  incidents: { enabled: false, first: 10, every: 5, removeEveryMin: 15 },
 });
 
 export const defaultChecklist = (): ChecklistItem[] => [
@@ -238,7 +305,7 @@ export function newPlan(mode: Mode = 'team'): Plan {
     mode,
     eventKind: 'special',
     event: { sessionStart: start.toISOString(), greenFlagOffsetMin: 40, durationMin: 6 * 60, simStart: '12:00', track: '', car: '' },
-    fuel: { tankL: 100, perLapL: 3, saveLapFactor: 1.01, saveFuelFactor: 0.99 },
+    fuel: { tankL: 100, perLapL: 3, saveLapFactor: 1.01, saveFuelFactor: 0.99, reserveLaps: 0.5 },
     pit: { stopSec: 60, tireSec: 25, tiresByDefault: true },
     baseLapTime: 100,
     todPeriods: defaultTod(),
@@ -250,6 +317,7 @@ export function newPlan(mode: Mode = 'team'): Plan {
     notes: { qualifyingDriver: '', registeringDrivers: '', goals: '', retirement: '', comms: '', setupLink: '', practice: '', general: '' },
     checklist: defaultChecklist(),
     practice: { recording: false, laps: [], stops: [] },
+    raceControl: { fcy: [] },
   };
 }
 
@@ -265,6 +333,53 @@ export function setPitTimes(plan: Plan, patch: { laneLossSec?: number; fillRate?
   return { ...plan, pit: stopSec != null ? { ...pit, stopSec } : pit };
 }
 
+/**
+ * Seconds a tyre change adds to a stop. Normally the tyre time itself; with fuel and tyres
+ * done together, only the part of the tyre change that outlasts the refuel.
+ */
+export function tyreExtraSec(plan: Pick<Plan, 'pit'>): number {
+  const { pit } = plan;
+  if (!pit.simultaneous) return pit.tireSec;
+  const refuel = pit.laneLossSec && pit.laneLossSec > 0 ? Math.max(0, pit.stopSec - pit.laneLossSec) : pit.stopSec;
+  return Math.max(0, pit.tireSec - refuel);
+}
+
+/** VSCA 2027 regulations, sections 7.1.1 and 7.2.2: drivers and drive time by race length */
+export const VSCA_LIMITS = [
+  { durationMin: 160, minDrivers: 2, maxDrivers: 2, minMinutes: 10, maxMinutes: 115 },
+  { durationMin: 360, minDrivers: 2, maxDrivers: 3, minMinutes: 30, maxMinutes: 240 },
+  { durationMin: 600, minDrivers: 2, maxDrivers: 3, minMinutes: 45, maxMinutes: 360 },
+  { durationMin: 720, minDrivers: 2, maxDrivers: 4, minMinutes: 60, maxMinutes: 420 },
+  { durationMin: 1440, minDrivers: 3, maxDrivers: 5, minMinutes: 120, maxMinutes: 780 },
+];
+
+/** The VSCA limits for the race length closest to this plan's */
+export function vscaLimitsFor(durationMin: number) {
+  return VSCA_LIMITS.reduce((a, b) => (Math.abs(b.durationMin - durationMin) < Math.abs(a.durationMin - durationMin) ? b : a));
+}
+
+/**
+ * Set the plan up for a VSCA race: league rules, fuel and tyres together (IMSA branding),
+ * no tyre set limit, in-car drive time with the limits for this race length, the
+ * qualifier starts, and VSCA's incident count. Safety car settings are left alone.
+ */
+export function applyVsca(plan: Plan): Plan {
+  const v = vscaLimitsFor(plan.event.durationMin);
+  return {
+    ...plan,
+    eventKind: 'league',
+    mode: 'team',
+    pit: { ...plan.pit, simultaneous: true },
+    rules: {
+      ...plan.rules,
+      tyreSets: { ...plan.rules.tyreSets, enabled: false },
+      driverTime: { enabled: true, minMinutes: v.minMinutes, maxMinutes: v.maxMinutes, maxStintMinutes: 0, inCarTime: true },
+      lineup: { enabled: true, minDrivers: v.minDrivers, maxDrivers: v.maxDrivers, qualifierStarts: true },
+      incidents: { enabled: true, first: 10, every: 5, removeEveryMin: 15 },
+    },
+  };
+}
+
 /** Fill any fields missing from older or hand-edited saves. */
 export function migrate(raw: any): Plan {
   const base = newPlan(raw?.mode === 'solo' ? 'solo' : 'team');
@@ -272,13 +387,16 @@ export function migrate(raw: any): Plan {
     ...base,
     ...raw,
     event: { ...base.event, ...raw?.event },
-    fuel: { ...base.fuel, ...raw?.fuel },
+    // Plans from before the reserve existed keep running to the last full lap
+    fuel: { ...base.fuel, reserveLaps: 0, ...raw?.fuel },
     pit: { ...base.pit, ...raw?.pit },
     rules: {
       safetyCar: { ...base.rules.safetyCar, ...raw?.rules?.safetyCar },
       tyreSets: { ...base.rules.tyreSets, ...raw?.rules?.tyreSets },
       driverTime: { ...base.rules.driverTime, ...raw?.rules?.driverTime },
+      lineup: { ...base.rules.lineup, ...raw?.rules?.lineup },
       minPitStops: { ...base.rules.minPitStops, ...raw?.rules?.minPitStops },
+      incidents: { ...base.rules.incidents, ...raw?.rules?.incidents },
     },
     notes: { ...base.notes, ...raw?.notes },
     todPeriods: raw?.todPeriods ?? base.todPeriods,
@@ -287,6 +405,7 @@ export function migrate(raw: any): Plan {
     stints: raw?.stints ?? [],
     checklist: raw?.checklist ?? base.checklist,
     practice: { ...base.practice, ...raw?.practice, laps: raw?.practice?.laps ?? [], stops: raw?.practice?.stops ?? [] },
+    raceControl: { ...base.raceControl, ...raw?.raceControl, fcy: raw?.raceControl?.fcy ?? [] },
     schema: 1,
   };
 }

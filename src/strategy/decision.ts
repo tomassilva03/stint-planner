@@ -5,8 +5,8 @@
 // pace and fuel use, full-tank stints after the stop, the plan's stop time), and
 // options are compared by how far the car gets before time runs out, turned into
 // seconds. Fuel risk comes from the estimator's uncertainty. Pure and deterministic.
-import type { RaceCalc } from '../engine';
-import type { Plan } from '../model';
+import { usableTankL, type RaceCalc } from '../engine';
+import { tyreExtraSec, type Plan } from '../model';
 import type { RaceState } from './estimator';
 import { clamp, normalCdf } from './stats';
 
@@ -126,8 +126,8 @@ function model(plan: Plan, calc: RaceCalc, race: RaceState): Model | null {
   const ratio = race.pace.ratioToPlan ?? 1;
   const now = calc.raceEnd - T * 1000;
   const laterFuel = race.fuel.perLap / (curIsSave ? plan.fuel.saveFuelFactor : 1);
-  const full = (perLap: number) => Math.max(1, Math.floor(plan.fuel.tankL / perLap + 1e-9));
-  const tyres = (on: boolean) => (on ? plan.pit.tireSec : 0);
+  const full = (perLap: number) => Math.max(1, Math.floor(usableTankL(plan) / perLap + 1e-9));
+  const tyres = (on: boolean) => (on ? tyreExtraSec(plan) : 0);
   return {
     T,
     fuel: race.fuel.lapsLeft * race.fuel.perLap,

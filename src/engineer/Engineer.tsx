@@ -1,6 +1,9 @@
 // The Race engineer tab: follow the race from anywhere. Our car's lap, gaps, fuel and
 // pit state, a live track map, the cars around us on the road, and the standings.
 import { useState } from 'react';
+import type { RaceCalc } from '../engine';
+import { DriverTimePanel } from '../drivertime/DriverTimePanel';
+import { RaceControlPanel } from '../racecontrol/RaceControlPanel';
 import type { Plan } from '../model';
 import { displayName } from '../live/names';
 import type { Live } from '../live/useLive';
@@ -14,16 +17,27 @@ import './engineer.css';
 
 interface Props {
   plan: Plan;
+  calc: RaceCalc;
+  tz: (t: number) => number;
+  update: (fn: (p: Plan) => Plan) => void;
+  readOnly: boolean;
   live: Live;
   engineer: EngineerData;
   signedIn: boolean;
 }
 
-export function Engineer({ plan, live, engineer, signedIn }: Props) {
+export function Engineer({ plan, calc, tz, update, readOnly, live, engineer, signedIn }: Props) {
   const { feed, origin } = engineer;
   const [classFilter, setClassFilter] = useState<string>('ours');
 
-  if (!feed) return <NoFeed plan={plan} live={live} engineer={engineer} signedIn={signedIn} />;
+  const raceControl = <RaceControlPanel plan={plan} update={update} readOnly={readOnly} hits={feed?.team.incidents ?? []} raceStart={calc.raceStart} />;
+  if (!feed)
+    return (
+      <>
+        {raceControl}
+        <NoFeed plan={plan} live={live} engineer={engineer} signedIn={signedIn} />
+      </>
+    );
 
   const s = feed.state;
   const field = feed.field;
@@ -51,6 +65,8 @@ export function Engineer({ plan, live, engineer, signedIn }: Props) {
         {s?.sessionTimeRemain != null && <span className="muted">{duration(s.sessionTimeRemain)} left</span>}
         <span className="muted">{shareNote(engineer, signedIn)}</span>
       </div>
+
+      {raceControl}
 
       {feed.call ? (
         <CallPanel call={feed.call} />
@@ -86,6 +102,8 @@ export function Engineer({ plan, live, engineer, signedIn }: Props) {
           <Stat k="Driver" v={s?.driverName ? name(s.driverName) : '–'} />
         </dl>
       </section>
+
+      <DriverTimePanel plan={plan} calc={calc} tz={tz} />
 
       {!field ? (
         <p className="hint">
@@ -343,7 +361,7 @@ function Stat({ k, v, sub, warn, now }: { k: string; v: string; sub?: string; wa
   );
 }
 
-function NoFeed({ plan, live, engineer, signedIn }: Props) {
+function NoFeed({ plan, live, engineer, signedIn }: Omit<Props, 'calc' | 'tz' | 'update' | 'readOnly'>) {
   const share = engineer.share;
   return (
     <div className="engineer">

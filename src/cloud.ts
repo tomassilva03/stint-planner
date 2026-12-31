@@ -58,13 +58,42 @@ export async function fetchPlans(session: Session): Promise<{ rows: CloudRow[]; 
   return { rows: list, roles };
 }
 
-export async function savePlan(plan: Plan, isNew: boolean): Promise<CloudRow> {
+/** Someone else saved the plan since this PC last saw it */
+export class SaveConflict extends Error {
+  constructor() {
+    super('The plan changed on another PC');
+  }
+}
+
+/**
+ * Saves a plan. With `expectedUpdatedAt`, only saves if nobody else saved since then, and
+ * throws SaveConflict otherwise, so another PC's changes are merged instead of overwritten.
+ */
+export async function savePlan(plan: Plan, isNew: boolean, expectedUpdatedAt?: string): Promise<CloudRow> {
   if (!cloud) throw new Error('Sign-in is not set up');
   const body = { id: plan.id, name: plan.name, data: plan };
-  const q = isNew ? cloud.from('plans').insert(body) : cloud.from('plans').update(body).eq('id', plan.id);
-  const { data, error } = await q.select().single();
+  if (isNew) {
+    const { data, error } = await cloud.from('plans').insert(body).select().single();
+    if (error) throw error;
+    return data as CloudRow;
+  }
+  let q = cloud.from('plans').update(body).eq('id', plan.id);
+  if (expectedUpdatedAt) q = q.eq('updated_at', expectedUpdatedAt);
+  const { data, error } = await q.select();
   if (error) throw error;
-  return data as CloudRow;
+  const row = (data as CloudRow[] | null)?.[0];
+  if (!row) {
+    if (expectedUpdatedAt) throw new SaveConflict();
+    throw new Error('The plan could not be saved: it may have been deleted or unshared.');
+  }
+  return row;
+}
+
+export async function fetchPlan(id: string): Promise<CloudRow | null> {
+  if (!cloud) return null;
+  const { data, error } = await cloud.from('plans').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return (data as CloudRow | null) ?? null;
 }
 
 export async function deleteCloudPlan(id: string) {

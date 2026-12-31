@@ -4,6 +4,7 @@ import { migrate, newPlan, uid, type Plan } from './model';
 import { samplePlan } from './sample';
 import { demoPlan } from './samples/demo';
 import { nurburgringPlan } from './samples/nurburgring';
+import type { Snapshot } from './history';
 import { usePlans } from './store';
 import { offsetLabel } from './time';
 import { BrandMark, Check, Chevron, Field, Select } from './ui';
@@ -13,6 +14,7 @@ import { Drivers } from './views/Drivers';
 import { Notes } from './views/Notes';
 import { Overview } from './views/Overview';
 import { Setup } from './views/Setup';
+import { RaceView } from './views/RaceView';
 import { Stints } from './views/Stints';
 import { useLive } from './live/useLive';
 import { Engineer } from './engineer/Engineer';
@@ -30,6 +32,7 @@ const TABS = [
   { id: 'availability', label: 'Availability', team: true },
   { id: 'practice', label: 'Practice' },
   { id: 'stints', label: 'Stints' },
+  { id: 'race', label: 'Race view' },
   { id: 'notes', label: 'Notes' },
   { id: 'engineer', label: 'Race engineer' },
 ];
@@ -69,7 +72,25 @@ function writePref(key: string, value: string) {
 }
 
 export default function App() {
-  const { plans, plan, update, add, remove, select, cloud } = usePlans();
+  const { plans, plan, update, add, remove, select, cloud, history } = usePlans();
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  // Ctrl+Z / Cmd+Z undoes the last change to the plan; Shift (or Ctrl+Y) redoes. Text fields keep their own undo.
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) historyRef.current.undo();
+      else if ((k === 'z' && e.shiftKey) || k === 'y') historyRef.current.redo();
+      else return;
+      e.preventDefault();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const [tab, setTab] = useState(() => readPref('enduro-planner.tab', 'overview'));
   const [zone, setZone] = useState(() => readPref('enduro-planner.zone', 'utc'));
   const [theme, setTheme] = useState(() => readPref('enduro-planner.theme', 'auto'));
@@ -219,6 +240,9 @@ export default function App() {
                 Demo race: play a made-up race here, no iRacing needed
               </button>
               <hr />
+              <button role="menuitem" onClick={() => (setVersionsOpen(true), setMenu(false))}>
+                Earlier versions of this plan…
+              </button>
               <button role="menuitem" onClick={exportJson}>
                 Export plan (.json)
               </button>
@@ -285,6 +309,16 @@ export default function App() {
           <CloudBar plan={plan} cloud={cloud} />
         </div>
         <div className="toggles">
+          {!cloud.readOnly && (
+            <div className="history-btns">
+              <button className="icon-btn" title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!history.canUndo} onClick={history.undo}>
+                ↶
+              </button>
+              <button className="icon-btn" title="Redo (Ctrl+Shift+Z)" aria-label="Redo" disabled={!history.canRedo} onClick={history.redo}>
+                ↷
+              </button>
+            </div>
+          )}
           <div className="seg" role="radiogroup" aria-label="Driver setup">
             {(['solo', 'team'] as const).map((m) => (
               <button key={m} role="radio" aria-checked={plan.mode === m} className={plan.mode === m ? 'on' : ''} onClick={() => setMode(m)}>
@@ -328,23 +362,78 @@ export default function App() {
               return <Availability {...props} />;
             case 'stints':
               return <Stints {...props} live={live} readOnly={cloud.readOnly} />;
+            case 'race':
+              return <RaceView {...props} live={live} />;
             case 'practice':
               return <Practice plan={plan} update={update} live={live} readOnly={cloud.readOnly} />;
             case 'notes':
               return <Notes {...props} />;
             case 'engineer':
-              return <Engineer plan={plan} live={live} engineer={engineer} signedIn={!!cloud.session} />;
+              return <Engineer plan={plan} calc={calc} tz={tz} update={update} readOnly={cloud.readOnly} live={live} engineer={engineer} signedIn={!!cloud.session} />;
             default:
               return <Overview {...props} />;
           }
         })()}
       </main>
+      {versionsOpen && (
+        <Versions
+          versions={history.versions}
+          readOnly={cloud.readOnly}
+          onRestore={(v) => (history.restore(v), setVersionsOpen(false), setNotice('Earlier version restored. Undo puts the plan back as it was.'))}
+          onClose={() => setVersionsOpen(false)}
+        />
+      )}
       {notice && (
         <div className="toast" role="status">
           {notice}
         </div>
       )}
       <footer className="foot muted">Plans are saved in this browser. Export a plan to back it up or share it with your team.</footer>
+    </div>
+  );
+}
+
+function Versions({ versions, readOnly, onRestore, onClose }: { versions: Snapshot[]; readOnly: boolean; onRestore: (v: Snapshot) => void; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const when = (t: number) => new Date(t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return (
+    <div className="versions-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="versions" role="dialog" aria-modal="true" aria-labelledby="versions-title">
+        <h2 id="versions-title">Earlier versions</h2>
+        <p className="muted">
+          This browser keeps the plan as it was every 10 minutes while you edit, and before anything that throws data away. Restoring keeps the plan as it is now, so you can undo it.
+        </p>
+        {versions.length ? (
+          <ul>
+            {versions.map((v) => (
+              <li key={v.at}>
+                <span>
+                  {when(v.at)}
+                  <span className="local">
+                    {v.reason || 'While editing'} · {v.plan.stints.filter((s) => s.actualEnd).length} stints logged
+                  </span>
+                </span>
+                {!readOnly && (
+                  <button className="btn small" onClick={() => onRestore(v)}>
+                    Restore
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>No earlier versions yet. They appear once you change this plan.</p>
+        )}
+        <div className="versions-foot">
+          <button className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

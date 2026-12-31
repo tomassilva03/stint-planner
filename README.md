@@ -79,7 +79,28 @@ Switch a plan to **League** at the top, then turn rules on under Race setup → 
   runs on and warns from the first stint beyond the limit.
 - **Driver time limits** (team): minimum and maximum total driving per driver, and a maximum time in
   the car in one go (back-to-back stints count together). Auto-assign respects the last one.
+  Tick **Time in the car** to count as VSCA does: from getting in to getting out, pit stops included
+  (a driver change goes to the incoming driver), and nothing after the race clock reaches zero.
+- **Driver line-up** (team): fewest and most drivers, and a warning when the first stint isn't
+  driven by the qualifier (named under Qualifying driver on the Notes tab).
+- **Use VSCA rules** fills these in for the race length (VSCA 2027 regulations 7.1.1 and 7.2.2),
+  and turns on *Fuel and tyres at the same time* under Pit stops (iRacing's IMSA branding: a tyre
+  change only costs the time it outlasts the refuel).
+- **League incident count**: the league's own count (VSCA 9.3) on the Race engineer tab, from the
+  helper's incident points per lap: a drive-through at 10x and every 5x after, 1x off per 15 clean
+  minutes, and a button to correct it from race control's message.
 - **Minimum pit stops**: warns when the plan has fewer stops than required.
+
+**Drive time** (Overview and Race engineer tabs) shows each driver's time in the car so far, by the
+flag, what is still needed for the minimum and what is left before the maximum, with a running
+timer for whoever is in the car and a list of every spell. With the helper running, driver changes
+and stop lengths come from iRacing; otherwise they are estimated from the plan (marked ~).
+
+**Race control** (Race engineer tab, league plans): iRacing stays green during a league's full course
+yellow, so mark it by hand: *FCY* or *Short FCY*, then *Pits open*, *Pits closed* and *Green*, as race
+control announces them. It is saved in the plan, so teammates see it. While the pits are closed the
+pit call never says box; once they open, a stop is costed as a stop under caution; laps under yellow
+stay out of the pace and fuel estimates.
 
 ## Live data from iRacing (optional)
 
@@ -154,11 +175,26 @@ To share a plan: open it, press **Save to my account**, then **Share** and add y
 They sign in with that email and the plan appears in their list. Viewers can see everything but not
 change it.
 
+While Google sign-in is in Testing mode, Google only lets in the accounts listed under **Test users**
+(Google Cloud console → Google Auth Platform → Audience), so add every teammate there. Supabase's
+built-in email only sends to members of your Supabase organisation, so email sign-in doesn't work
+for other teammates unless you set up your own SMTP.
+
+### 4. Keep Supabase awake
+
+A free Supabase project pauses after about a week without use. The **Keep Supabase awake** workflow
+(`.github/workflows/supabase-keepalive.yml`) reads the database every three days so it stays on. Add
+two repository secrets under **Settings → Secrets and variables → Actions**: `SUPABASE_URL` and
+`SUPABASE_ANON_KEY`, the same values as on Vercel. GitHub stops scheduled workflows in a repository with
+no commits for 60 days; run it once by hand from the Actions tab to turn it back on.
+
 ### Notes
 
 - Plans you made before signing in stay on that device until you press **Save to my account**.
 - If you lose connection mid-race, keep editing. Changes save automatically when you're back online.
-- If two people edit the same plan at the same moment, the last save wins for the whole plan.
+- If two people edit the same plan at the same moment (say the driver's helper logs a stop while the pit
+  wall changes the next driver), both changes are kept. Only when both change the very same value does
+  the later save win.
 - iRacing sign-in needs iRacing to approve this app for their login. It will be added once that's done.
 
 ## Checks and deploys

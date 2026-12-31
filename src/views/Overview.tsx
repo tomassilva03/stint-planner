@@ -1,3 +1,4 @@
+import { DriverTimePanel } from '../drivertime/DriverTimePanel';
 import { useState } from 'react';
 import type { RaceCalc } from '../engine';
 import { simMinAt } from '../engine';
@@ -9,7 +10,7 @@ import { StrategyOptions } from '../strategy/StrategyOptions';
 export interface ViewProps {
   plan: Plan;
   calc: RaceCalc;
-  update: (fn: (p: Plan) => Plan) => void;
+  update: (fn: (p: Plan) => Plan, opts?: { snapshot?: string }) => void;
   tz: (t: number) => number;
   tzName: string;
   now: number;
@@ -45,6 +46,8 @@ export function Overview({ plan, calc, tz, tzName, now, go }: ViewProps) {
   const seatOver = lg ? calc.active.filter((s) => s.overSeatTime) : [];
   const firstTyreOver = lg ? calc.active.find((s) => s.tyreOver) : undefined;
   const rd = plan.rules.driverTime;
+  const lu = lg?.lineup;
+  const lineupIssue = !!lu && (lu.tooFew || lu.tooMany || lu.qualifierMismatch || lu.qualifierUnknown);
   const live = now >= calc.raceStart && now <= flagAt;
   const current = live ? calc.active.find((s) => now >= s.start && now < s.end) : undefined;
 
@@ -87,7 +90,7 @@ export function Overview({ plan, calc, tz, tzName, now, go }: ViewProps) {
 
       <Timeline plan={plan} calc={calc} tz={tz} now={now} />
 
-      {(unassigned > 0 || blocked.length > 0 || over.length > 0 || short.length > 0 || timeIssues.length > 0 || seatOver.length > 0 || firstTyreOver || lg?.stopsShort) && (
+      {(unassigned > 0 || blocked.length > 0 || over.length > 0 || short.length > 0 || timeIssues.length > 0 || seatOver.length > 0 || firstTyreOver || lg?.stopsShort || lineupIssue) && (
         <section className="panel">
           <h2>Needs attention</h2>
           <ul className="issues">
@@ -110,6 +113,32 @@ export function Overview({ plan, calc, tz, tzName, now, go }: ViewProps) {
                 {ordinal(s.consecutive)} stint in a row (prefers {s.driver?.maxConsecutive} max).
               </li>
             ))}
+            {lu?.tooFew && (
+              <li>
+                <Pill tone="blocked">Line-up</Pill> {lu.driversUsed} driver{lu.driversUsed === 1 ? '' : 's'} with stints; the league requires at least {lu.minDrivers}.
+              </li>
+            )}
+            {lu?.tooMany && (
+              <li>
+                <Pill tone="blocked">Line-up</Pill> {Math.max(lu.drivers, lu.driversUsed)} drivers in the plan; the league allows {lu.maxDrivers}. Remove the ones not racing on the Drivers tab.
+              </li>
+            )}
+            {lu?.qualifierMismatch && (
+              <li>
+                <Pill tone="blocked">Start</Pill> {lu.qualifier?.name} qualifies, so must start, but stint 1 is {lu.starter?.name}.{' '}
+                <button className="link" onClick={() => go('stints')}>
+                  Edit stints
+                </button>
+              </li>
+            )}
+            {lu?.qualifierUnknown && (
+              <li>
+                <Pill tone="warn">Start</Pill> The qualifier must start. Write their name under Qualifying driver on the Notes tab to check it.{' '}
+                <button className="link" onClick={() => go('notes')}>
+                  Notes
+                </button>
+              </li>
+            )}
             {lg?.stopsShort && (
               <li>
                 <Pill tone="blocked">Pit stops</Pill> The plan has {calc.pitStops} stops; the league requires {lg.minStops}.
@@ -144,6 +173,8 @@ export function Overview({ plan, calc, tz, tzName, now, go }: ViewProps) {
           </ul>
         </section>
       )}
+
+      <DriverTimePanel plan={plan} calc={calc} tz={tz} />
 
       <StrategyOptions plan={plan} calc={calc} />
 

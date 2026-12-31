@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Plan } from '../model';
 import { trackLineFuel, type LineFuel } from '../strategy/estimator';
-import { applyEvent } from './apply';
+import { applyEvent, syncRaceClock } from './apply';
 import { playDemo } from './demoSession';
 import type { FieldSnapshot } from './field';
 import { LIVE_PORT, type HelperMessage, type LiveEvent, type LiveState } from './protocol';
@@ -114,6 +114,15 @@ export function useLive(plan: Plan, update: (fn: (p: Plan) => Plan) => void, rea
       else if (m.type === 'waiting') setStatus('waiting');
       else if (m.type === 'state') {
         setState(m.state);
+        // Follow iRacing's race clock, so a late start moves the end of the race with it
+        if (!readOnlyRef.current) {
+          const now = Date.now();
+          const next = syncRaceClock(planRef.current, m.state, now);
+          if (next) {
+            updateRef.current((p) => syncRaceClock(p, m.state, now) ?? p);
+            planRef.current = next;
+          }
+        }
         setLineFuel((prev) => trackLineFuel(prev, m.state));
         if (m.state.connected) setStatus('live');
       } else if (m.type === 'history') take(m.events);

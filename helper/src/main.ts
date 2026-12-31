@@ -4,7 +4,7 @@
 //   npm start -- --replay logs/2026-10-07-samples.jsonl   play back a recorded session
 //   npm start -- --check-sdk  exit 0 if the iRacing SDK loads on this PC, 1 if not
 // Options: --port 47100  --origin https://my-site.example  --speed 10  --at 2026-10-11T12:00:00Z  --no-record  --logs <folder>
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { demoRace } from '../../src/live/demo.ts';
 import { DemoField, demoOutline } from '../../src/live/demoField.ts';
@@ -13,6 +13,7 @@ import { FieldTracker, type RawField } from '../../src/live/field.ts';
 import { LIVE_PORT, PROTOCOL_VERSION, type HelperMessage, type LiveEvent, type Sample } from '../../src/live/protocol.ts';
 import { IRacingReader, loadSdk } from './iracing.ts';
 import { OutlineRecorder, OutlineStore } from './outline.ts';
+import { lastRace, sameRace } from './restore.ts';
 import { DEFAULT_ORIGINS, startServer } from './server.ts';
 
 const args = process.argv.slice(2);
@@ -41,6 +42,17 @@ const sampleFile = join(logDir, `${day}-samples.jsonl`);
 let lastRecorded: { at: number; key: string } | null = null;
 
 const detector = new Detector();
+// After a restart mid-race, the race so far from today's and yesterday's logs (a 24h race spans two)
+const restorable = (() => {
+  if (demo || replay) return [];
+  const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+  const lines = [yesterday, day].flatMap((d) => {
+    const f = join(logDir, `${d}-race.jsonl`);
+    return existsSync(f) ? readFileSync(f, 'utf8').split('\n') : [];
+  });
+  return lastRace(lines, Date.now());
+})();
+let restoreChecked = restorable.length === 0;
 // The whole field and the track's shape, for the Race engineer tab
 const field = new FieldTracker();
 const outlines = new OutlineStore(join(logDir, 'tracks'));
@@ -97,6 +109,14 @@ function recordSample(sample: Sample, now: number) {
 
 function handle(sample: Sample, now: number) {
   if (record) recordSample(sample, now);
+  if (!restoreChecked) {
+    restoreChecked = true;
+    if (sameRace(restorable, sample)) {
+      detector.resume(restorable);
+      console.log(`Picked the race back up: ${restorable.length} events so far.`);
+      server.broadcast({ type: 'history', events: detector.history } satisfies HelperMessage);
+    }
+  }
   if (waiting) {
     waiting = false;
     console.log(`Connected to ${sample.track || 'the session'}${sample.car ? `, ${sample.car}` : ''}.`);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { compute } from '../engine';
 import { samplePlan } from '../sample';
-import { applyEvents, applyPitExit } from './apply';
+import { applyEvents, applyPitExit, canUnend, notAStintEnd } from './apply';
 import type { LiveEvent } from './protocol';
 
 const plan = samplePlan();
@@ -50,5 +50,34 @@ describe('applying pit exits to a plan', () => {
     p.stints.slice(0, finalIdx).forEach((s, i) => (s.actualEnd = new Date(calc.stints[i].end).toISOString()));
     const lastPlanned = calc.stints[finalIdx].start;
     expect(applyPitExit(p, exit((lastPlanned - calc.raceStart) / 60_000 + 30, 900))).toBeNull();
+  });
+});
+
+describe('a stop that was not a stint end', () => {
+  it('lets the stint carry on, counts the stop as lost time and never fills it again', () => {
+    const one = applyEvents(plan, [exit(65, 7)]);
+    // A stop-and-go 20 minutes into stint 2
+    const penalty = exit(85, 10, { stopSec: 45 } as Partial<LiveEvent>);
+    const two = applyEvents(one, [penalty]);
+    expect(two.stints[1].liveId).toBe(penalty.id);
+    expect(canUnend(two, 0)).toBe(false); // only the latest stop can be undone
+    expect(canUnend(two, 1)).toBe(true);
+    const fixed = notAStintEnd(two, 1, 45)!;
+    expect(fixed.stints[1].actualEnd).toBeUndefined();
+    expect(fixed.stints[1].lostSec).toBe(45);
+    expect(fixed.stints[1].note).toContain('Unplanned stop on lap 10');
+    // The same stop replayed after a refresh stays ignored
+    expect(applyEvents(fixed, [penalty])).toBe(fixed);
+    // The real stop ends stint 2, with its laps counted from the stop before
+    const real = applyEvents(fixed, [exit(140, 15)]);
+    expect(real.stints[1].actualLaps).toBe(8);
+    expect(real.stints[1].liveId).toBe('pitExit-2-15');
+  });
+
+  it('is only offered for stops the helper filled in', () => {
+    const p = structuredClone(plan);
+    p.stints[0].actualEnd = exit(65, 7).at;
+    expect(canUnend(p, 0)).toBe(false);
+    expect(notAStintEnd(p, 0, 30)).toBeNull();
   });
 });

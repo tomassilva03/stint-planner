@@ -1,21 +1,33 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { autoAssign, blankStint, spreadSafetyCars, type StintCalc } from '../engine';
-import type { Plan, StintType } from '../model';
+import type { Plan, Stint, StintType } from '../model';
 import { clock, dateLabel, delta, duration, lapTime, parseClockNear, parseDurationText, shortDuration, simClock } from '../time';
-import { AVAIL_LABEL, Field, NumberField, Pill, Select } from '../ui';
+import { AVAIL_LABEL, ConfirmButton, Field, NumberField, Pill, Select } from '../ui';
 import { LiveStrip } from '../live/LiveStrip';
+import { canUnend, notAStintEnd } from '../live/apply';
 import type { Live } from '../live/useLive';
 import { RaceStatePanel, liveRaceState } from '../strategy/RaceStatePanel';
 import { StrategyCard } from '../strategy/StrategyCard';
 import type { ViewProps } from './Overview';
 
+/** Everything the race filled in on a stint, by hand or from the helper */
+const LIVE_KEYS = ['actualEnd', 'actualLaps', 'liveId', 'lapsAtEnd', 'actualStopSec', 'swapAt'];
+const clearLive = (s: Stint) => {
+  for (const k of LIVE_KEYS) delete (s as unknown as Record<string, unknown>)[k];
+};
+
 export function Stints({ plan, calc, update, tz, tzName, now, live, readOnly }: ViewProps & { live?: Live; readOnly?: boolean }) {
-  const set = (fn: (p: Plan) => void) =>
-    update((p) => {
-      const copy = structuredClone(p);
-      fn(copy);
-      return copy;
-    });
+  const set = (fn: (p: Plan) => void, snapshot?: string) =>
+    update(
+      (p) => {
+        const copy = structuredClone(p);
+        fn(copy);
+        return copy;
+      },
+      snapshot ? { snapshot } : undefined,
+    );
+  const logged = plan.stints.filter((s) => s.actualEnd || s.actualLaps != null).length;
+  const unfinishedDrivers = plan.stints.filter((s) => !s.actualEnd && s.driverId).length;
   const team = plan.mode === 'team';
   const league = plan.eventKind === 'league';
   const scOn = league && plan.rules.safetyCar.enabled;
@@ -40,9 +52,12 @@ export function Stints({ plan, calc, update, tz, tzName, now, live, readOnly }: 
             <button className="btn primary small" onClick={() => update(autoAssign)}>
               Auto-assign empty stints
             </button>
-            <button className="btn small" onClick={() => set((p) => p.stints.forEach((s) => !s.actualEnd && (s.driverId = null)))}>
-              Clear unfinished drivers
-            </button>
+            <ConfirmButton
+              label="Clear unfinished drivers"
+              confirm={`Yes, clear ${unfinishedDrivers} driver${unfinishedDrivers === 1 ? '' : 's'}`}
+              disabled={!unfinishedDrivers}
+              onConfirm={() => set((p) => p.stints.forEach((s) => !s.actualEnd && (s.driverId = null)), 'Before clearing unfinished drivers')}
+            />
           </>
         )}
         {scOn && (
@@ -55,9 +70,13 @@ export function Stints({ plan, calc, update, tz, tzName, now, live, readOnly }: 
             </button>
           </>
         )}
-        <button className="btn small" onClick={() => set((p) => p.stints.forEach((s) => (s.actualEnd = undefined, s.actualLaps = undefined, s.liveId = undefined, s.lapsAtEnd = undefined)))}>
-          Clear live times
-        </button>
+        <ConfirmButton
+          label="Clear live times"
+          confirm={`Yes, clear ${logged} logged stint${logged === 1 ? '' : 's'}`}
+          disabled={!logged}
+          title="Removes every actual end and lap count. You can undo it, or get it back under Earlier versions in the plan menu."
+          onConfirm={() => set((p) => p.stints.forEach(clearLive), 'Before clearing live times')}
+        />
       </div>
       <div className="table-wrap">
         <table className="table stints">
@@ -177,6 +196,15 @@ export function Stints({ plan, calc, update, tz, tzName, now, live, readOnly }: 
                         <button className="btn tiny" title="Set the actual end to now" onClick={() => set((p) => void (p.stints[i].actualEnd = new Date().toISOString()))}>
                           Now
                         </button>
+                      )}
+                      {!readOnly && canUnend(plan, i) && (
+                        <UnendButton
+                          onConfirm={() => {
+                            const ev = live?.events.find((e) => e.id === s.stint.liveId);
+                            const stopSec = ev?.kind === 'pitExit' ? ev.stopSec : null;
+                            update((p) => notAStintEnd(p, i, stopSec) ?? p);
+                          }}
+                        />
                       )}
                     </div>
                   </td>
@@ -318,5 +346,24 @@ function EventEditor({ s, i, set }: { s: StintCalc; i: number; set: (fn: (p: Pla
         <Field id={`ev-note-${st.id}`} className="input" value={st.note ?? ''} placeholder="e.g. Contact in T1, front splitter repaired" onCommit={(v) => set((p) => void (p.stints[i].note = v || undefined))} />
       </div>
     </div>
+  );
+}
+
+/** "Not a stint end" for a stop the helper logged that wasn't a planned stop; asks once more before acting */
+function UnendButton({ onConfirm }: { onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!asking) return;
+    const t = setTimeout(() => setAsking(false), 4000);
+    return () => clearTimeout(t);
+  }, [asking]);
+  return (
+    <button
+      className={`btn tiny${asking ? ' is-asking' : ''}`}
+      title="This stop was a penalty or a repair, not the planned stop: the stint carries on and the stop counts as lost time"
+      onClick={() => (asking ? (setAsking(false), onConfirm()) : setAsking(true))}
+    >
+      {asking ? 'Yes, carry on' : 'Not a stint end'}
+    </button>
   );
 }
