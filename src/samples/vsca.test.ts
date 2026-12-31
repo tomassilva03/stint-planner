@@ -27,3 +27,28 @@ describe('VSCA templates', () => {
     expect(p.rules.lineup).toMatchObject({ minDrivers: 3, maxDrivers: 5 });
   });
 });
+
+import { refreshTemplates } from './templates';
+import { samplePlan } from '../sample';
+import { nurburgringPlan } from './nurburgring';
+import { migrate, newPlan } from '../model';
+
+describe('moving saved plans onto the templates', () => {
+  // As a browser stored them: normalized, then through JSON
+  const stored = (p: ReturnType<typeof newPlan>) => migrate(JSON.parse(JSON.stringify(normalize(p))));
+  it('drops the untouched examples, keeps your own plans, adds the templates once', () => {
+    const mine = { ...newPlan('team'), id: 'silverstone', name: 'Silverstone 6H F1BC' };
+    const r = refreshTemplates([stored(nurburgringPlan()), stored(samplePlan()), stored(mine)], false);
+    expect(r.plans.map((p) => p.id)).toEqual(['silverstone', 'vsca-2027-roar', 'vsca-2027-daytona-24']);
+    // Once offered, a deleted template doesn't come back
+    expect(refreshTemplates([stored(mine)], true).plans.map((p) => p.id)).toEqual(['silverstone']);
+  });
+  it('keeps an example someone changed', () => {
+    const edited = nurburgringPlan();
+    edited.stints[0] = { ...edited.stints[0], driverId: 'luis' };
+    const e2 = samplePlan();
+    e2.notes.general = 'our notes';
+    const r = refreshTemplates([stored(edited), stored(e2)], true);
+    expect(r.plans.map((p) => p.id)).toEqual(['example-nurburgring-24h-2025', 'example-24h']);
+  });
+});

@@ -18,6 +18,7 @@ import { normalize } from './engine';
 import { addSnapshot, emptyUndo, readSnapshots, recordEdit, redoStep, undoStep, writeSnapshots, type Snapshot, type UndoState } from './history';
 import { merge3 } from './merge';
 import { migrate, type Plan } from './model';
+import { refreshStoredTemplates } from './samples/templates';
 import { daytona24Plan, roarPlan } from './samples/vsca';
 
 const KEY = 'enduro-planner.plans.v1';
@@ -46,8 +47,8 @@ function write(key: string, value: unknown) {
 
 function load(): Plan[] {
   const list = read<unknown[]>(KEY, []);
-  if (Array.isArray(list) && list.length) return list.map(migrate).map(normalize);
-  return [normalize(roarPlan()), normalize(daytona24Plan())];
+  const plans = refreshStoredTemplates(Array.isArray(list) ? list.map(migrate) : []).map(normalize);
+  return plans.length ? plans : [normalize(roarPlan()), normalize(daytona24Plan())];
 }
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(16)}-local`);
