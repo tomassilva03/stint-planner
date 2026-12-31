@@ -1,3 +1,4 @@
+// Test fixture since 2026-12: the app no longer offers this plan; engine tests check it against the spreadsheet.
 // Example 24h team plan, rebuilt from "Sassy Enduro Manager v0.08.5 [Example Live Schedule].xlsx"
 import type { Plan } from './model';
 import { newPlan } from './model';

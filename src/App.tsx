@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { baseLapTime, compute } from './engine';
 import { migrate, newPlan, uid, type Plan } from './model';
-import { samplePlan } from './sample';
 import { demoPlan } from './samples/demo';
-import { nurburgringPlan } from './samples/nurburgring';
+import { daytona24Plan, roarPlan } from './samples/vsca';
 import type { Snapshot } from './history';
 import { usePlans } from './store';
 import { offsetLabel } from './time';
@@ -230,11 +229,11 @@ export default function App() {
               <button role="menuitem" onClick={() => (add({ ...structuredClone(plan), id: uid(), name: `${plan.name} (copy)` }), setMenu(false))}>
                 Duplicate this plan
               </button>
-              <button role="menuitem" onClick={() => (add(nurburgringPlan()), setMenu(false))}>
-                Example: Nürburgring 24h (real team plan)
+              <button role="menuitem" onClick={() => (add(roarPlan()), setMenu(false))}>
+                Template: VSCA Roar Before the 24 (9 Jan)
               </button>
-              <button role="menuitem" onClick={() => (add(samplePlan()), setMenu(false))}>
-                Example: 24h team race (spreadsheet sample)
+              <button role="menuitem" onClick={() => (add(daytona24Plan()), setMenu(false))}>
+                Template: VSCA 24 Hours of Daytona (16 Jan)
               </button>
               <button role="menuitem" onClick={() => (add(demoPlan()), live.startDemo(30), setMenu(false))}>
                 Demo race: play a made-up race here, no iRacing needed
