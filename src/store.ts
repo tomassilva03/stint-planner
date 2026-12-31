@@ -18,8 +18,8 @@ import { normalize } from './engine';
 import { addSnapshot, emptyUndo, readSnapshots, recordEdit, redoStep, undoStep, writeSnapshots, type Snapshot, type UndoState } from './history';
 import { merge3 } from './merge';
 import { migrate, type Plan } from './model';
-import { samplePlan } from './sample';
-import { nurburgringPlan } from './samples/nurburgring';
+import { refreshStoredTemplates } from './samples/templates';
+import { daytona24Plan, roarPlan } from './samples/vsca';
 
 const KEY = 'enduro-planner.plans.v1';
 const CURRENT = 'enduro-planner.current.v1';
@@ -47,8 +47,8 @@ function write(key: string, value: unknown) {
 
 function load(): Plan[] {
   const list = read<unknown[]>(KEY, []);
-  if (Array.isArray(list) && list.length) return list.map(migrate).map(normalize);
-  return [normalize(nurburgringPlan()), normalize(samplePlan())];
+  const plans = refreshStoredTemplates(Array.isArray(list) ? list.map(migrate) : []).map(normalize);
+  return plans.length ? plans : [normalize(roarPlan()), normalize(daytona24Plan())];
 }
 
 const newId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(16)}-local`);
@@ -225,7 +225,7 @@ export function usePlans() {
         for (const [id, p] of replace) if (!all.some((x) => x.id === id)) next.push(p);
         // Drop cached cloud plans that were deleted or unshared
         next = next.filter((p) => !metaRef.current[p.id] || seen.has(p.id) || dirtyRef.current.includes(p.id));
-        return next.length ? next : [normalize(samplePlan())];
+        return next.length ? next : [normalize(roarPlan())];
       });
       setMeta((all) => {
         const next: Record<string, CloudMeta> = {};
@@ -259,7 +259,7 @@ export function usePlans() {
         if (metaRef.current[deletedId]) {
           setPlans((all) => {
             const rest = all.filter((p) => p.id !== deletedId);
-            return rest.length ? rest : [normalize(samplePlan())];
+            return rest.length ? rest : [normalize(roarPlan())];
           });
           setMeta(({ [deletedId]: _, ...rest }) => rest);
         }
@@ -376,7 +376,7 @@ export function usePlans() {
       }
       setPlans((all) => {
         const rest = all.filter((p) => p.id !== id);
-        return rest.length ? rest : [normalize(samplePlan())];
+        return rest.length ? rest : [normalize(roarPlan())];
       });
     },
     [],
@@ -412,7 +412,7 @@ export function usePlans() {
     await cloudSignOut();
     setPlans((all) => {
       const rest = all.filter((p) => !metaRef.current[p.id]);
-      return rest.length ? rest : [normalize(samplePlan())];
+      return rest.length ? rest : [normalize(roarPlan())];
     });
     setMeta({});
     setDirty([]);

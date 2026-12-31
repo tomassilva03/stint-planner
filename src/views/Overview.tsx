@@ -17,7 +17,8 @@ export interface ViewProps {
   go: (tab: string) => void;
 }
 
-export function Overview({ plan, calc, tz, tzName, now, go }: ViewProps) {
+export function Overview({ plan, calc, tz, tzName, now, go, update }: ViewProps) {
+  const estimates = plan.estimates ?? [];
   if (!calc.valid) {
     return (
       <section className="panel">
@@ -90,10 +91,22 @@ export function Overview({ plan, calc, tz, tzName, now, go }: ViewProps) {
 
       <Timeline plan={plan} calc={calc} tz={tz} now={now} />
 
-      {(unassigned > 0 || blocked.length > 0 || over.length > 0 || short.length > 0 || timeIssues.length > 0 || seatOver.length > 0 || firstTyreOver || lg?.stopsShort || lineupIssue) && (
+      {(unassigned > 0 || blocked.length > 0 || over.length > 0 || short.length > 0 || timeIssues.length > 0 || seatOver.length > 0 || firstTyreOver || lg?.stopsShort || lineupIssue || estimates.length > 0) && (
         <section className="panel">
           <h2>Needs attention</h2>
           <ul className="issues">
+            {estimates.length > 0 && (
+              <li>
+                <Pill tone="warn">Estimates</Pill> These figures are guesses from the template, not measured: {estimates.join(', ')}. Replace them with practice numbers
+                (Practice tab, then Use in the plan) or under Race setup.{' '}
+                <button className="link" onClick={() => go('practice')}>
+                  Practice
+                </button>{' '}
+                <button className="link" onClick={() => update((p) => ({ ...p, estimates: [] }))}>
+                  They're real now
+                </button>
+              </li>
+            )}
             {unassigned > 0 && (
               <li>
                 <Pill tone="warn">Driver</Pill> {unassigned} stint{unassigned > 1 ? 's have' : ' has'} no driver.{' '}

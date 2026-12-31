@@ -159,7 +159,7 @@ export function Practice({ plan, update, live, readOnly }: Props) {
                       matched={g.driver?.id}
                       current={team ? undefined : plan.baseLapTime}
                       onApply={(t, driverId) => {
-                        update((p) => applyPace(p, t, driverId));
+                        update((p) => confirmed(applyPace(p, t, driverId), ['lap time']));
                         const who = team ? plan.drivers.find((d) => d.id === driverId)?.name : null;
                         done(`${lapTime(roundLap(t))} set as ${who ? `${who}'s lap time` : 'the plan lap time'}.`);
                       }}
@@ -176,7 +176,7 @@ export function Practice({ plan, update, live, readOnly }: Props) {
                     {all.avgFuel != null && (
                       <button
                         className="btn tiny"
-                        onClick={() => (update((p) => applyFuel(p, all.avgFuel!)), done(`${roundFuel(all.avgFuel!).toFixed(2)} L per lap set in the plan.`))}
+                        onClick={() => (update((p) => confirmed(applyFuel(p, all.avgFuel!), ['fuel per lap'])), done(`${roundFuel(all.avgFuel!).toFixed(2)} L per lap set in the plan.`))}
                       >
                         Use average
                       </button>
@@ -197,7 +197,7 @@ export function Practice({ plan, update, live, readOnly }: Props) {
             <button
               className="btn tiny"
               onClick={() => {
-                update((p) => setPitTimes(p, measured));
+                update((p) => confirmed(setPitTimes(p, measured), [measured.laneLossSec != null && 'pit lane loss', measured.fillRate != null && 'refuel rate', measured.tireSec != null && 'tyre change time']));
                 const parts = [
                   measured.fillRate != null && `refuel rate ${measured.fillRate.toFixed(2)} L/s`,
                   measured.laneLossSec != null && `pit lane loss ${measured.laneLossSec.toFixed(1)} s`,
@@ -408,4 +408,10 @@ function Stat(props: { label: string; value: string; sub: string }) {
       <div className="stat-sub">{props.sub}</div>
     </div>
   );
+}
+
+/** Takes measured figures off the plan's list of template estimates */
+function confirmed(plan: Plan, names: (string | false)[]): Plan {
+  if (!plan.estimates?.length) return plan;
+  return { ...plan, estimates: plan.estimates.filter((e) => !names.includes(e)) };
 }

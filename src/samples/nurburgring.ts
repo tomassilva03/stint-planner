@@ -1,3 +1,4 @@
+// Test fixture since 2026-12: the app no longer offers this plan; engine tests check it against the sheet.
 // Real team plan: Nürburgring 24h, 7 June 2025. Rebuilt from Tomás's team spreadsheet
 // "Nurburgring 24h - 07_06_2025.xlsx", including the actual end times logged during the race.
 import type { Plan } from '../model';
