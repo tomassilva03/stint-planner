@@ -1,0 +1,64 @@
+rules_version = '2';
+// Nightstint plans. Paste this into Firebase console -> Firestore Database -> Rules -> Publish.
+// One document per plan in "plans":
+//   ownerId, ownerEmail       who made it (never changes)
+//   name, dataJson            the plan, stored whole as JSON text
+//   updatedAt, updatedBy      stamped by the server on every save, used to spot two PCs saving at once
+//   updatedFrom               which open page saved it, so that page ignores its own save coming back
+//   memberEmails, editors     who it is shared with (lower-case emails), and which of them can edit
+// Only the owner and the people it is shared with can open a plan.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function myEmail() {
+      // Only a verified address counts (Google and email-link sign-ins always are)
+      return request.auth.token.email != null && request.auth.token.email_verified == true
+        ? request.auth.token.email.lower() : '';
+    }
+    function isOwner(d) { return signedIn() && d.ownerId == request.auth.uid; }
+    function isMember(d) { return signedIn() && myEmail() != '' && myEmail() in d.memberEmails; }
+    function isEditor(d) { return signedIn() && myEmail() != '' && myEmail() in d.editors; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+    function stamped() {
+      return request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.name is string && request.resource.data.name.size() <= 200
+        && request.resource.data.dataJson is string
+        && request.resource.data.get('updatedFrom', '') is string;
+    }
+    function sharing() {
+      return request.resource.data.memberEmails is list && request.resource.data.memberEmails.size() <= 50
+        && request.resource.data.editors is list
+        && request.resource.data.memberEmails.hasAll(request.resource.data.editors);
+    }
+
+    match /plans/{planId} {
+      allow read: if isOwner(resource.data) || isMember(resource.data);
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerEmail == myEmail()
+        && request.resource.data.memberEmails == []
+        && request.resource.data.editors == []
+        && stamped();
+
+      // A save of the plan itself: owner or editor, and it must be stamped
+      allow update: if (isOwner(resource.data) || isEditor(resource.data))
+        && changed().hasOnly(['name', 'dataJson', 'updatedAt', 'updatedBy', 'updatedFrom'])
+        && stamped();
+
+      // Sharing: only the owner, and it isn't an edit (updatedAt stays)
+      allow update: if isOwner(resource.data)
+        && changed().hasOnly(['memberEmails', 'editors'])
+        && sharing();
+
+      // Leaving a plan shared with me: take my own address out and nothing else
+      allow update: if isMember(resource.data)
+        && changed().hasOnly(['memberEmails', 'editors'])
+        && request.resource.data.memberEmails == resource.data.memberEmails.removeAll([myEmail()])
+        && request.resource.data.editors == resource.data.editors.removeAll([myEmail()]);
+
+      allow delete: if isOwner(resource.data);
+    }
+  }
+}

@@ -392,7 +392,7 @@ function NoFeed({ plan, live, engineer, signedIn }: Omit<Props, 'calc' | 'tz' | 
                 : share === 'local-plan'
                   ? `“${plan.name}” only lives in this browser: save it to your account and share it first.`
                   : share === 'error'
-                    ? 'Could not join this plan’s live channel. The database may need the latest schema.'
+                    ? 'Could not reach this plan’s live race. The live database rules may not be published yet.'
                     : share === 'on'
                       ? 'Listening for a teammate’s PC on this plan.'
                       : 'Connecting…'}

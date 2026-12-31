@@ -1,7 +1,6 @@
-import type { Session } from '@supabase/supabase-js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  cloud,
+  cloudConfigured,
   deleteCloudPlan,
   fetchPlan,
   fetchPlans,
@@ -11,8 +10,11 @@ import {
   SaveConflict,
   savePlan,
   signOut as cloudSignOut,
+  syncLiveAccess,
   watchPlans,
+  watchSession,
   type CloudMeta,
+  type Session,
 } from './cloud';
 import { normalize } from './engine';
 import { addSnapshot, emptyUndo, readSnapshots, recordEdit, redoStep, undoStep, writeSnapshots, type Snapshot, type UndoState } from './history';
@@ -23,8 +25,10 @@ import { daytona24Plan, roarPlan } from './samples/vsca';
 
 const KEY = 'enduro-planner.plans.v1';
 const CURRENT = 'enduro-planner.current.v1';
-const META = 'enduro-planner.cloud-meta.v1';
-const DIRTY = 'enduro-planner.cloud-dirty.v1';
+// v1 was the old Supabase account. Its plans stay in this browser as plans of this device only,
+// so they can be saved to the new account with "Save to my account" (and aren't dropped as "unshared").
+const META = 'enduro-planner.cloud-meta.v2';
+const DIRTY = 'enduro-planner.cloud-dirty.v2';
 
 export type SyncState = 'local' | 'synced' | 'saving' | 'offline' | 'error';
 
@@ -119,16 +123,14 @@ export function usePlans() {
 
   // ----- Sign-in state
   useEffect(() => {
-    if (!cloud) return;
-    cloud.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = cloud.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    if (!cloudConfigured) return;
+    return watchSession(setSession);
   }, []);
 
   // ----- Upload pending edits
   const flushTimer = useRef<number>();
   const flush = useCallback(async () => {
-    if (!cloud || !sessionRef.current) return;
+    if (!cloudConfigured || !sessionRef.current) return;
     const ids = [...dirtyRef.current];
     if (!ids.length) return setSync({ state: 'synced' });
     setSync({ state: 'saving' });
@@ -165,7 +167,10 @@ export function usePlans() {
         metaRef.current = { ...metaRef.current, [id]: { ...metaRef.current[id], updatedAt: row.updated_at } };
         setMeta((all) => ({ ...all, [id]: { ...all[id], updatedAt: row.updated_at } }));
         // Only clear if nothing changed while the save was in flight
-        if (plansRef.current.find((x) => x.id === id) === toSave) setDirty((d) => d.filter((x) => x !== id));
+        if (plansRef.current.find((x) => x.id === id) === toSave) {
+          dirtyRef.current = dirtyRef.current.filter((x) => x !== id);
+          setDirty((d) => d.filter((x) => x !== id));
+        }
       } catch (e: any) {
         const offline = typeof navigator !== 'undefined' && !navigator.onLine;
         setSync({ state: offline ? 'offline' : 'error', message: e?.message });
@@ -193,9 +198,11 @@ export function usePlans() {
   // ----- Pull everything this account can see and merge it in
   const refresh = useCallback(async () => {
     const s = sessionRef.current;
-    if (!cloud || !s) return;
+    if (!cloudConfigured || !s) return;
     try {
       const { rows, roles } = await fetchPlans(s);
+      // Keep who may watch each of my plans' live race up to date
+      for (const row of rows) if (roles[row.id] === 'owner') void syncLiveAccess(row);
       const seen = new Set(rows.map((r) => r.id));
       // Work out each plan's new copy first (outside the state update, which React may run twice)
       const mergedAt: Record<string, string> = {};
@@ -254,7 +261,7 @@ export function usePlans() {
     refresh();
     const onFocus = () => refresh();
     window.addEventListener('focus', onFocus);
-    const stop = watchPlans((row, deletedId) => {
+    const stop = watchPlans(session, (row, deletedId) => {
       if (deletedId) {
         if (metaRef.current[deletedId]) {
           setPlans((all) => {
@@ -386,13 +393,23 @@ export function usePlans() {
   const upload = useCallback(async (id: string) => {
     const s = sessionRef.current;
     const p = plansRef.current.find((x) => x.id === id);
-    if (!cloud || !s || !p) return;
-    const cloudId = isUuid(p.id) ? p.id : newId();
-    const moved = { ...p, id: cloudId };
+    if (!cloudConfigured || !s || !p) return;
+    let cloudId = isUuid(p.id) ? p.id : newId();
+    let moved = { ...p, id: cloudId };
     setSync({ state: 'saving' });
     try {
-      const row = await savePlan(moved, true);
-      setPlans((all) => all.map((x) => (x.id === id ? moved : x)));
+      let row;
+      try {
+        row = await savePlan(moved, true);
+      } catch (e) {
+        // A teammate already saved a copy of this plan (say both had it from the old account): save ours as a new plan
+        if (cloudId !== p.id) throw e;
+        cloudId = newId();
+        moved = { ...p, id: cloudId };
+        row = await savePlan(moved, true);
+      }
+      // The account's copy may already have come in through the live watch: keep just one
+      setPlans((all) => all.filter((x) => x.id === id || x.id !== cloudId).map((x) => (x.id === id ? moved : x)));
       setCurrentId(cloudId);
       baseRef.current[cloudId] = moved;
       setMeta((all) => ({ ...all, [cloudId]: { role: 'owner', ownerEmail: row.owner_email, updatedAt: row.updated_at } }));

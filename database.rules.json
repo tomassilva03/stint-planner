@@ -1,0 +1,20 @@
+{
+  "rules": {
+    "live": {
+      "$plan": {
+        ".write": "auth != null && !newData.exists() && data.child('access/owner').val() === auth.uid",
+        "access": {
+          ".read": "auth != null && data.child('owner').val() === auth.uid",
+          ".write": "auth != null && (!data.exists() || data.child('owner').val() === auth.uid) && (!newData.exists() || newData.child('owner').val() === auth.uid)"
+        },
+        "feeds": {
+          ".read": "auth != null && (root.child('live').child($plan).child('access/owner').val() === auth.uid || (auth.token.email_verified === true && root.child('live').child($plan).child('access/emails').child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+          "$page": {
+            ".write": "auth != null && (root.child('live').child($plan).child('access/owner').val() === auth.uid || (auth.token.email_verified === true && root.child('live').child($plan).child('access/emails').child(auth.token.email.toLowerCase().replace('.', ',')).exists()))",
+            ".validate": "newData.hasChildren(['json', 'at']) && newData.child('json').isString() && newData.child('json').val().length < 300000 && newData.child('at').isNumber()"
+          }
+        }
+      }
+    }
+  }
+}
